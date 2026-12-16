@@ -9,8 +9,7 @@ FONT = "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc"
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 os.makedirs(out, exist_ok=True)
 
-back = (os.environ.get("B1", "ロードスター"), os.environ.get("B2", "2015"),
-        os.environ.get("B3", "型式"), os.environ.get("B4", "ND5RC"))
+back = (os.environ.get("B1", "ロードスター"), os.environ.get("B2", "ND5RC"))
 base, text, back_text = build_plate(os.environ.get("REGION","品川"), "300", "あ", "1234", FONT, back=back)
 doc = App.newDocument("plate")
 b = doc.addObject("Part::Feature", "Base"); b.Shape = base

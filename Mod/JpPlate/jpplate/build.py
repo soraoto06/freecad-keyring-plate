@@ -63,10 +63,10 @@ def rounded_rect(w, h, r, t):
 
 def build_plate(region, cls, kana, number, font, scale=0.25,
                 base_t=2.0, text_t=0.8, hole_d=4.0, hole_margin=4.0,
-                back=("", "", "", ""), back_t=0.8):
+                back=("", ""), back_t=0.8):
     """返り値: (base, text, back_text)。単位mm、縮尺適用済み。back_text は無ければ None。
 
-    back = (上段左, 上段右, 下段左(小), 下段(大))。空文字は無視。
+    back = (上段(小), 下段(大))。空文字は無視。
     裏面の文字は地から文字の形をくり抜いた象嵌で、底面(z=0)と面一になる。"""
     base_t_u = base_t / scale  # 縮尺前の座標系での厚み
     base = L_rounded(base_t_u)
@@ -84,21 +84,14 @@ def build_plate(region, cls, kana, number, font, scale=0.25,
     text = Part.makeCompound(parts)
 
     back_text = None
-    tl, tr, bs, bb = back
     if any(t.strip() for t in back):
         if back_t >= base_t:
             raise ValueError("裏面の深さは地の厚みより小さくしてください")
-        big = list(L.BACK_BOXES["bottom_big"])
-        if not bs.strip():
-            big[0] = L.BACK_BIG_FULL_X0
-        boxes = (("top_left", tl, None), ("top_right", tr, None),
-                 ("bottom_small", bs, None), ("bottom_big", bb, tuple(big)))
         bparts = []
-        for key, txt, override in boxes:
+        for key, txt in zip(("top", "bottom"), back):
             if not txt.strip():
                 continue
-            box = override or L.BACK_BOXES[key]
-            bparts.append(text_shape(txt.strip(), font, box + (L.ref_char(txt),),
+            bparts.append(text_shape(txt.strip(), font, L.BACK_BOXES[key] + (L.ref_char(txt),),
                                      back_t / scale, 0.0, mirror_x=L.PLATE_W / 2))
         back_text = Part.makeCompound(bparts)
         base = base.cut(back_text)

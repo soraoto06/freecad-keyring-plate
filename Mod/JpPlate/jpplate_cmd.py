@@ -33,10 +33,8 @@ class PlateDialog(QtGui.QDialog):
         self.base_t = self._spin(2.0, 0.4, 10, 0.2, 1)
         self.text_t = self._spin(0.8, 0.2, 5, 0.2, 1)
         self.hole_d = self._spin(4.0, 0, 20, 0.5, 1)
-        self.b_tl = QtGui.QLineEdit()
-        self.b_tr = QtGui.QLineEdit()
-        self.b_bs = QtGui.QLineEdit()
-        self.b_bb = QtGui.QLineEdit()
+        self.b_top = QtGui.QLineEdit()
+        self.b_big = QtGui.QLineEdit()
         self.back_t = self._spin(0.8, 0.2, 5, 0.2, 1)
         self.font = QtGui.QLineEdit(DEFAULT_FONT)
         self.export = QtGui.QCheckBox("3MFも書き出す")
@@ -46,8 +44,8 @@ class PlateDialog(QtGui.QDialog):
                         ("ひらがな", self.kana), ("数字", self.number),
                         ("縮尺", self.scale), ("地の厚み(mm)", self.base_t),
                         ("文字の高さ(mm)", self.text_t), ("穴の直径(mm, 0で無し)", self.hole_d),
-                        ("裏面 上段左(小)  例:車種", self.b_tl), ("裏面 上段右(小)  例:年式", self.b_tr),
-                        ("裏面 下段左(小)  例:型式", self.b_bs), ("裏面 下段(大)  例:ND5RC", self.b_bb),
+                        ("裏面 上段(小)  例:ロードスター", self.b_top),
+                        ("裏面 下段(大)  例:ND5RC", self.b_big),
                         ("裏面の文字の深さ(mm)", self.back_t),
                         ("フォントファイル", self.font), ("", self.export),
                         ("出力フォルダ", self.outdir)):
@@ -74,7 +72,7 @@ def create_plate():
                                  dlg.number.text(), dlg.font.text(),
                                  scale=dlg.scale.value(), base_t=dlg.base_t.value(),
                                  text_t=dlg.text_t.value(), hole_d=dlg.hole_d.value(),
-                                 back=(dlg.b_tl.text(), dlg.b_tr.text(), dlg.b_bs.text(), dlg.b_bb.text()),
+                                 back=(dlg.b_top.text(), dlg.b_big.text()),
                                  back_t=dlg.back_t.value())
     except Exception as e:
         QtGui.QMessageBox.critical(Gui.getMainWindow(), "エラー", str(e))
