@@ -119,4 +119,4 @@ B1=ロードスター B2=ND5RC freecadcmd make_sample.py      # 裏面の文字
 
 ## ライセンス
 
-未設定です(公開前に決める必要があります)。
+[MIT ライセンス](LICENSE)です。
