@@ -1,4 +1,4 @@
-# 3d-name-plate
+# freecad-keyring-plate
 
 日本のナンバープレート型キーホルダーを、FreeCAD 上で作る 3D プリント用ツールです。
 地(ベース)と文字を別ソリッドで作るので、Bambu Lab などの多色印刷(AMS)向けに色ごとに分けて書き出せます。
