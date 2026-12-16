@@ -234,3 +234,229 @@ class _Create:
 
 
 Gui.addCommand("JpPlate_Create", _Create())
+
+
+# ================= ネームプレート =================
+from jpplate import nameplate as NP
+
+COLORS = [("白", "#FFFFFF"), ("黒", "#222222"), ("赤", "#D32F2F"), ("青", "#1976D2"),
+          ("緑", "#2E7D32"), ("黄", "#F5C400"), ("オレンジ", "#F57C00"), ("ピンク", "#E91E8C"),
+          ("灰", "#9E9E9E")]
+
+
+class NamePreview(QtGui.QWidget):
+    """plan_nameplate の結果(実際の形状)をそのまま描画する。"""
+
+    def __init__(self):
+        super().__init__()
+        self.setMinimumSize(460, 360)
+        self.data = None
+        self.error = ""
+        self.bg = self.fg = "#FFFFFF"
+
+    def set_plan(self, plan, bg, fg):
+        self.error = ""
+        self.bg, self.fg = bg, fg
+        self.data = {
+            "outline": NP.shape_polygons(plan["outline"]),
+            "text": NP.shape_polygons(plan["text"]),
+            "rim": NP.shape_polygons(plan["rim"]) if plan["rim"] else [],
+            "hole": plan["hole"], "bbox": plan["outline"].BoundBox,
+        }
+        self.update()
+
+    def set_error(self, msg):
+        self.data, self.error = None, msg
+        self.update()
+
+    @staticmethod
+    def _path(polys, tf):
+        path = QtGui.QPainterPath()
+        path.setFillRule(QtCore.Qt.OddEvenFill)
+        for poly in polys:
+            pts = [tf(x, y) for x, y in poly]
+            path.addPolygon(QtGui.QPolygonF(pts))
+            path.closeSubpath()
+        return path
+
+    def paintEvent(self, ev):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        if self.data is None:
+            p.setPen(QtGui.QColor("#c00"))
+            p.drawText(self.rect().adjusted(12, 12, -12, -12),
+                       QtCore.Qt.AlignCenter | QtCore.Qt.TextWordWrap, self.error or "プレビュー")
+            p.end()
+            return
+        bb = self.data["bbox"]
+        pad = 14
+        k = min((self.width() - 2 * pad) / bb.XLength, (self.height() - 2 * pad) / bb.YLength)
+        ox = (self.width() - bb.XLength * k) / 2 - bb.XMin * k
+        oy = (self.height() + bb.YLength * k) / 2 + bb.YMin * k
+        tf = lambda x, y: QtCore.QPointF(ox + x * k, oy - y * k)
+        p.setPen(QtGui.QPen(QtGui.QColor("#888"), 1))
+        p.setBrush(QtGui.QColor(self.bg))
+        p.drawPath(self._path(self.data["outline"], tf))
+        p.setPen(QtCore.Qt.NoPen)
+        p.setBrush(QtGui.QColor(self.fg))
+        p.drawPath(self._path(self.data["rim"], tf))
+        p.drawPath(self._path(self.data["text"], tf))
+        if self.data["hole"]:
+            x, y, r = self.data["hole"]
+            p.setBrush(QtGui.QColor("#dddddd"))
+            p.setPen(QtGui.QPen(QtGui.QColor("#888"), 1))
+            p.drawEllipse(tf(x, y), r * k, r * k)
+        p.end()
+
+
+class NamePlateDialog(QtGui.QDialog):
+    def __init__(self, sel_shape):
+        super().__init__(Gui.getMainWindow())
+        self.setWindowTitle("ネームプレート作成")
+        self.sel_shape = sel_shape
+        root = QtGui.QHBoxLayout(self)
+        f = QtGui.QFormLayout()
+        root.addLayout(f)
+        self.lines = QtGui.QPlainTextEdit("Taro Yamada\n山田太郎")
+        self.lines.setFixedHeight(64)
+        self.kind = QtGui.QComboBox()
+        for k in NP.SHAPE_KINDS:
+            self.kind.addItem(NP.SHAPE_LABELS[k], k)
+        self.auto = QtGui.QCheckBox("文字からサイズを自動決定")
+        self.auto.setChecked(True)
+        self.width = PlateDialog._spin(60, 5, 300, 1, 1)
+        self.height = PlateDialog._spin(20, 5, 300, 1, 1)
+        self.text_h = PlateDialog._spin(8, 2, 40, 0.5, 1)
+        self.margin = PlateDialog._spin(2.5, 0.5, 20, 0.5, 1)
+        self.corner = PlateDialog._spin(3, 0, 50, 0.5, 1)
+        self.sides = QtGui.QSpinBox(); self.sides.setRange(3, 16); self.sides.setValue(6)
+        self.chamfer = PlateDialog._spin(3, 0.5, 30, 0.5, 1)
+        self.points = QtGui.QPlainTextEdit("0,0\n60,0\n70,12\n60,24\n0,24\n8,12")
+        self.points.setFixedHeight(80)
+        self.base_t = PlateDialog._spin(2.0, 0.4, 10, 0.2, 1)
+        self.text_t = PlateDialog._spin(0.8, 0.2, 5, 0.2, 1)
+        self.rim_w = PlateDialog._spin(0, 0, 10, 0.2, 1)
+        self.hole_d = PlateDialog._spin(4, 0, 20, 0.5, 1)
+        self.hole_side = QtGui.QComboBox()
+        for label, key in (("左", "left"), ("右", "right"), ("上", "top"), ("なし", "none")):
+            self.hole_side.addItem(label, key)
+        self.ear = QtGui.QCheckBox("穴の周りに耳(タブ)を付ける")
+        self.ear.setChecked(True)
+        self.c_base = QtGui.QComboBox(); self.c_text = QtGui.QComboBox()
+        for label, col in COLORS:
+            self.c_base.addItem(label, col); self.c_text.addItem(label, col)
+        self.c_base.setCurrentIndex(0); self.c_text.setCurrentIndex(1)
+        self.font = QtGui.QLineEdit(DEFAULT_FONT)
+        browse = QtGui.QPushButton("フォントを選ぶ...")
+        browse.clicked.connect(self._browse_font)
+        self.export = QtGui.QCheckBox("3MFも書き出す"); self.export.setChecked(True)
+        self.outdir = QtGui.QLineEdit(os.path.expanduser("~/Documents"))
+        for name, w in (("文字(1行1段)", self.lines), ("形", self.kind), ("", self.auto),
+                        ("幅(mm)", self.width), ("高さ(mm)", self.height),
+                        ("自動時の文字の高さ(mm)", self.text_h), ("余白(mm)", self.margin),
+                        ("角丸の半径(mm)", self.corner), ("多角形の辺の数", self.sides),
+                        ("面取りの大きさ(mm)", self.chamfer),
+                        ("座標リスト x,y(mm)", self.points),
+                        ("地の厚み(mm)", self.base_t), ("文字の高さ(mm)", self.text_t),
+                        ("縁の幅(mm, 0で無し)", self.rim_w),
+                        ("穴の直径(mm, 0で無し)", self.hole_d), ("穴の位置", self.hole_side),
+                        ("", self.ear), ("地の色(表示用)", self.c_base), ("文字の色(表示用)", self.c_text),
+                        ("フォントファイル", self.font), ("", browse),
+                        ("", self.export), ("出力フォルダ", self.outdir)):
+            f.addRow(name, w)
+        bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        f.addRow(bb)
+        self.preview = NamePreview()
+        root.addWidget(self.preview)
+        self.timer = QtCore.QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(500)
+        self.timer.timeout.connect(self.refresh)
+        for w in (self.lines, self.points):
+            w.textChanged.connect(self.timer.start)
+        self.font.textChanged.connect(self.timer.start)
+        for w in (self.width, self.height, self.text_h, self.margin, self.corner, self.chamfer,
+                  self.base_t, self.text_t, self.rim_w, self.hole_d):
+            w.valueChanged.connect(self.timer.start)
+        self.sides.valueChanged.connect(self.timer.start)
+        for w in (self.kind, self.hole_side, self.c_base, self.c_text):
+            w.currentIndexChanged.connect(self.timer.start)
+        for w in (self.auto, self.ear):
+            w.toggled.connect(self.timer.start)
+        self.timer.start()
+
+    def _browse_font(self):
+        path, _ = QtGui.QFileDialog.getOpenFileName(
+            self, "フォントファイル", os.path.dirname(self.font.text()), "フォント (*.ttf *.otf *.ttc)")
+        if path:
+            self.font.setText(path)
+
+    def make_plan(self):
+        return NP.plan_nameplate(
+            self.lines.toPlainText().splitlines(), self.font.text(),
+            kind=self.kind.currentData(), width=self.width.value(), height=self.height.value(),
+            auto=self.auto.isChecked(), text_h=self.text_h.value(), margin=self.margin.value(),
+            corner_r=self.corner.value(), sides=self.sides.value(), chamfer=self.chamfer.value(),
+            points=self.points.toPlainText(), shape=self.sel_shape,
+            hole_d=self.hole_d.value(), hole_side=self.hole_side.currentData(),
+            ear=self.ear.isChecked(), rim_w=self.rim_w.value())
+
+    def refresh(self):
+        try:
+            plan = self.make_plan()
+            self.preview.set_plan(plan, self.c_base.currentData(), self.c_text.currentData())
+        except Exception as e:
+            self.preview.set_error(str(e))
+
+
+def create_nameplate():
+    sel = Gui.Selection.getSelection()
+    sel_shape = sel[0].Shape if sel and hasattr(sel[0], "Shape") else None
+    dlg = NamePlateDialog(sel_shape)
+    if not dlg.exec_():
+        return
+    try:
+        plan = dlg.make_plan()
+        base, text, rim = NP.build_nameplate(plan, base_t=dlg.base_t.value(), text_t=dlg.text_t.value())
+    except Exception as e:
+        QtGui.QMessageBox.critical(Gui.getMainWindow(), "エラー", str(e))
+        return
+    doc = App.ActiveDocument or App.newDocument("NamePlate")
+    objs = []
+    for name, sh, col in (("NameBase", base, dlg.c_base.currentData()),
+                          ("NameText", text, dlg.c_text.currentData()),
+                          ("NameRim", rim, dlg.c_text.currentData())):
+        if sh is None:
+            continue
+        o = doc.addObject("Part::Feature", name)
+        o.Shape = sh
+        o.ViewObject.ShapeColor = _rgb(col)
+        objs.append(o)
+    doc.recompute()
+    Gui.SendMsgToActiveView("ViewFit")
+    if dlg.export.isChecked():
+        from jpplate.build import shape_to_mesh
+        from jpplate.export3mf import write_3mf
+        first = dlg.lines.toPlainText().strip().splitlines()[0] if dlg.lines.toPlainText().strip() else "name"
+        path = os.path.join(dlg.outdir.text(), "nameplate_%s.3mf" % first.replace("/", "_"))
+        parts = [("Base", *shape_to_mesh(base), 1), ("Text", *shape_to_mesh(text), 2)]
+        if rim is not None:
+            parts.append(("Rim", *shape_to_mesh(rim), 2))
+        write_3mf(path, "nameplate", parts)
+        App.Console.PrintMessage("3MF: %s\n" % path)
+
+
+class _CreateName:
+    def GetResources(self):
+        return {"MenuText": "ネームプレートを作成", "ToolTip": "ダイアログからネームプレートを作成"}
+
+    def Activated(self):
+        create_nameplate()
+
+    def IsActive(self):
+        return True
+
+
+Gui.addCommand("JpPlate_CreateName", _CreateName())

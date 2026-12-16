@@ -27,9 +27,10 @@ def _bbox(text, font):
     return Part.makeCompound(_glyph_solids(text, font, 100.0)).BoundBox
 
 
-def text_shape(text, font, box, thickness, z0, mirror_x=None):
-    """box=(x0,y0,x1,y1,基準文字)。基準文字の高さが枠の高さになる倍率で拡縮し、
-    枠の幅を超える場合のみ縮める。枠の中央に配置する。"""
+def text_faces(text, font, box, mirror_x=None):
+    """box=(x0,y0,x1,y1,基準文字)に配置した平面フェイスの Compound(z=0)を返す。
+    基準文字の高さが枠の高さになる倍率で拡縮し、枠の幅を超える場合は高さを保って横だけ縮める。
+    j, y, g など基準文字の範囲を超える文字があるときは、外形が枠に収まるよう全体を縮める。"""
     x0, y0, x1, y1, ref = box
     faces = _glyph_solids(text, font, 100.0)
     comp = Part.makeCompound(faces)
@@ -43,8 +44,6 @@ def text_shape(text, font, box, thickness, z0, mirror_x=None):
     hi = (bb.YMax - ref_mid) * s
     tol = box_h * 0.02
     if lo < -box_h / 2 - tol or hi > box_h / 2 + tol:
-        # j, y, g のように基準文字の範囲を超える文字があるときは、実際の外形が枠に収まるよう縮め、
-        # 外形の中心を枠の中心に置く。
         s = box_h / bb.YLength
         ref_mid = (bb.YMin + bb.YMax) / 2
     sx = min(s, (x1 - x0) / bb.XLength)  # 幅が足りないときは高さを保って横だけ縮める
@@ -54,16 +53,26 @@ def text_shape(text, font, box, thickness, z0, mirror_x=None):
     bb = comp.BoundBox
     cx = (x0 + x1) / 2
     cy = (y0 + y1) / 2 - ref_mid * s  # 基準位置の中心を枠の中心に
-    comp.translate(App.Vector(cx - (bb.XMin + bb.XMax) / 2, cy, z0))
+    comp.translate(App.Vector(cx - (bb.XMin + bb.XMax) / 2, cy, 0))
     if mirror_x is not None:  # x=mirror_x の面で左右反転(裏面用)
         comp = comp.mirror(App.Vector(mirror_x, 0, 0), App.Vector(1, 0, 0))
+    return comp
+
+
+def extrude_faces(comp, thickness, z0=0.0):
     solids = []
     for f in comp.Faces:
         sd = f.extrude(App.Vector(0, 0, thickness))
         if sd.Volume < 0:
             sd.reverse()
+        sd.translate(App.Vector(0, 0, z0))
         solids.append(sd)
     return Part.makeCompound(solids)
+
+
+def text_shape(text, font, box, thickness, z0, mirror_x=None):
+    """text_faces を押し出した立体(z0 から thickness の厚み)。"""
+    return extrude_faces(text_faces(text, font, box, mirror_x), thickness, z0)
 
 
 def rounded_rect(w, h, r, t):
