@@ -35,14 +35,25 @@ def text_shape(text, font, box, thickness, z0, mirror_x=None):
     comp = Part.makeCompound(faces)
     bb = comp.BoundBox
     rb = _bbox(ref, font)
-    s = (y1 - y0) / rb.YLength
+    box_h = y1 - y0
+    s = box_h / rb.YLength
+    # 基準文字の中心が枠の中心に来るときの、実際の文字の上下端
+    ref_mid = (rb.YMin + rb.YMax) / 2
+    lo = (bb.YMin - ref_mid) * s
+    hi = (bb.YMax - ref_mid) * s
+    tol = box_h * 0.02
+    if lo < -box_h / 2 - tol or hi > box_h / 2 + tol:
+        # j, y, g のように基準文字の範囲を超える文字があるときは、実際の外形が枠に収まるよう縮め、
+        # 外形の中心を枠の中心に置く。
+        s = box_h / bb.YLength
+        ref_mid = (bb.YMin + bb.YMax) / 2
     sx = min(s, (x1 - x0) / bb.XLength)  # 幅が足りないときは高さを保って横だけ縮める
     m = App.Matrix()
     m.scale(sx, s, 1)
     comp = comp.transformGeometry(m)
     bb = comp.BoundBox
     cx = (x0 + x1) / 2
-    cy = (y0 + y1) / 2 - ((rb.YMin + rb.YMax) / 2) * s + 0  # 基準文字の中心を枠の中心に
+    cy = (y0 + y1) / 2 - ref_mid * s  # 基準位置の中心を枠の中心に
     comp.translate(App.Vector(cx - (bb.XMin + bb.XMax) / 2, cy, z0))
     if mirror_x is not None:  # x=mirror_x の面で左右反転(裏面用)
         comp = comp.mirror(App.Vector(mirror_x, 0, 0), App.Vector(1, 0, 0))
