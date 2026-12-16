@@ -27,13 +27,17 @@ def _glyph_groups(text, font, height):
     return groups
 
 
-def _glyph_solids(text, font, height):
-    """文字列を平面フェイス群(穴処理済み)にして返す。「・」は小さな丸にする。"""
-    if DOT not in text:
+def _glyph_solids(text, font, height, dots=False):
+    """文字列を平面フェイス群(穴処理済み)にして返す。
+    dots=True(一連指定番号)のときだけ「・」を小さな丸にする。それ以外はフォントの字形のまま。"""
+    if not dots or DOT not in text:
         return [f for g in _glyph_groups(text, font, height) for f in g]
     # 「・」は数字と同じ幅のマスとして配置し、そのマスの中央に小さな丸を置く
     # (フォントの「・」は全角幅で大きく、実物のプレートの点と違うため)
+    text = "".join(text.split())  # makeWireString は空白を飛ばすので、対応を取るため除く
     groups = _glyph_groups(text.replace(DOT, "0"), font, height)
+    if len(groups) != len(text):
+        raise ValueError("フォントにない文字が含まれています: " + text)
     ref = Part.makeCompound([f for g in _glyph_groups("0", font, height) for f in g]).BoundBox
     r = ref.YLength * DOT_DIAMETER_RATIO / 2
     faces = []
@@ -47,16 +51,16 @@ def _glyph_solids(text, font, height):
     return faces
 
 
-def _bbox(text, font):
-    return Part.makeCompound(_glyph_solids(text, font, 100.0)).BoundBox
+def _bbox(text, font, dots=False):
+    return Part.makeCompound(_glyph_solids(text, font, 100.0, dots)).BoundBox
 
 
-def text_faces(text, font, box, mirror_x=None):
+def text_faces(text, font, box, mirror_x=None, dots=False):
     """box=(x0,y0,x1,y1,基準文字)に配置した平面フェイスの Compound(z=0)を返す。
     基準文字の高さが枠の高さになる倍率で拡縮し、枠の幅を超える場合は高さを保って横だけ縮める。
     j, y, g など基準文字の範囲を超える文字があるときは、外形が枠に収まるよう全体を縮める。"""
     x0, y0, x1, y1, ref = box
-    faces = _glyph_solids(text, font, 100.0)
+    faces = _glyph_solids(text, font, 100.0, dots)
     comp = Part.makeCompound(faces)
     bb = comp.BoundBox
     rb = _bbox(ref, font)
@@ -94,9 +98,9 @@ def extrude_faces(comp, thickness, z0=0.0):
     return Part.makeCompound(solids)
 
 
-def text_shape(text, font, box, thickness, z0, mirror_x=None):
+def text_shape(text, font, box, thickness, z0, mirror_x=None, dots=False):
     """text_faces を押し出した立体(z0 から thickness の厚み)。"""
-    return extrude_faces(text_faces(text, font, box, mirror_x), thickness, z0)
+    return extrude_faces(text_faces(text, font, box, mirror_x, dots), thickness, z0)
 
 
 def rounded_rect(w, h, r, t):
@@ -124,7 +128,8 @@ def build_plate(region, cls, kana, number, font, scale=0.25,
     parts = []
     for key, txt in (("region", region), ("class", cls),
                      ("kana", kana), ("number", L.format_number(number))):
-        parts.append(text_shape(txt, font, L.BOXES[key], text_t / scale, base_t_u))
+        parts.append(text_shape(txt, font, L.BOXES[key], text_t / scale, base_t_u,
+                                dots=(key == "number")))
     text = Part.makeCompound(parts)
 
     back_text = None

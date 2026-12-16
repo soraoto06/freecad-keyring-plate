@@ -69,9 +69,9 @@ class PlatePreview(QtGui.QWidget):
         return self._family_cache[path]
 
     @staticmethod
-    def _path(font, text):
+    def _path(font, text, dots=False):
         pth = QtGui.QPainterPath()
-        if L_DOT not in text:
+        if not dots or L_DOT not in text:
             pth.addText(0, 0, font, text)
             return pth
         # 「・」は数字と同じ幅のマスの中央に小さな丸を置く(build.py と同じ考え方)
@@ -82,7 +82,8 @@ class PlatePreview(QtGui.QWidget):
         r = zb.height() * 0.14 / 2
         x = 0.0
         for ch in text:
-            adv = fm.horizontalAdvance("0" if ch == L_DOT else ch)
+            c = "0" if ch == L_DOT else ch
+            adv = fm.horizontalAdvance(c) if hasattr(fm, "horizontalAdvance") else fm.width(c)
             if ch == L_DOT:
                 pth.addEllipse(QtCore.QPointF(x + adv / 2, zb.center().y()), r, r)
             else:
@@ -90,11 +91,11 @@ class PlatePreview(QtGui.QWidget):
             x += adv
         return pth
 
-    def _fit(self, font, text, box, k, rect, H):
+    def _fit(self, font, text, box, k, rect, H, dots=False):
         """box(プレート座標, y上向き)に収まる文字パスを画面座標で返す。"""
         x0, y0, x1, y1 = box[:4]
         ref = box[4] if len(box) > 4 else L.ref_char(text)
-        pth = self._path(font, text)
+        pth = self._path(font, text, dots)
         bb = pth.boundingRect()
         rb = self._path(font, ref).boundingRect()
         if bb.width() <= 0 or rb.height() <= 0:
@@ -132,7 +133,7 @@ class PlatePreview(QtGui.QWidget):
         p.setBrush(QtGui.QColor(fg))
         for text, box in items:
             if text.strip():
-                path = self._fit(font, text.strip(), box, k, rect, H)
+                path = self._fit(font, text.strip(), box, k, rect, H, box is L.BOXES["number"])
                 if path is not None:
                     p.drawPath(path)
         # キーリング穴(裏面は左右反転して見えるので右上)
