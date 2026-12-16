@@ -46,6 +46,9 @@ def _fit_dialog(dlg):
     dlg.resize(dlg.sizeHint().width(), min(want, int(avail * 0.85)))
 
 
+L_DOT = "・"
+
+
 class PlatePreview(QtGui.QWidget):
     """入力内容を表面・裏面で簡易表示する。配置の計算は build.text_shape と同じ考え方。"""
 
@@ -68,7 +71,23 @@ class PlatePreview(QtGui.QWidget):
     @staticmethod
     def _path(font, text):
         pth = QtGui.QPainterPath()
-        pth.addText(0, 0, font, text)
+        if L_DOT not in text:
+            pth.addText(0, 0, font, text)
+            return pth
+        # 「・」は数字と同じ幅のマスの中央に小さな丸を置く(build.py と同じ考え方)
+        fm = QtGui.QFontMetricsF(font)
+        zero = QtGui.QPainterPath()
+        zero.addText(0, 0, font, "0")
+        zb = zero.boundingRect()
+        r = zb.height() * 0.14 / 2
+        x = 0.0
+        for ch in text:
+            adv = fm.horizontalAdvance("0" if ch == L_DOT else ch)
+            if ch == L_DOT:
+                pth.addEllipse(QtCore.QPointF(x + adv / 2, zb.center().y()), r, r)
+            else:
+                pth.addText(x, 0, font, ch)
+            x += adv
         return pth
 
     def _fit(self, font, text, box, k, rect, H):

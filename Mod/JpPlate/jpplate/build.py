@@ -5,10 +5,14 @@ import Part
 from . import layout as L
 
 
-def _glyph_solids(text, font, height):
-    """文字列を平面フェイス群(穴処理済み)にして返す。"""
+DOT = "・"
+DOT_DIAMETER_RATIO = 0.14   # 「・」の直径 / 数字の高さ(実物の写真から推定した値)
+
+
+def _glyph_groups(text, font, height):
+    """文字ごとの平面フェイス群(穴処理済み)のリスト。1文字につき1要素。"""
     wires_per_glyph = Part.makeWireString(text, font, height, 0)
-    faces = []
+    groups = []
     for wires in wires_per_glyph:
         fs = sorted((Part.Face(w) for w in wires), key=lambda f: -f.Area)
         glyph = []
@@ -19,7 +23,27 @@ def _glyph_solids(text, font, height):
                     break
             else:
                 glyph.append(f)
-        faces.extend(glyph)
+        groups.append(glyph)
+    return groups
+
+
+def _glyph_solids(text, font, height):
+    """文字列を平面フェイス群(穴処理済み)にして返す。「・」は小さな丸にする。"""
+    if DOT not in text:
+        return [f for g in _glyph_groups(text, font, height) for f in g]
+    # 「・」は数字と同じ幅のマスとして配置し、そのマスの中央に小さな丸を置く
+    # (フォントの「・」は全角幅で大きく、実物のプレートの点と違うため)
+    groups = _glyph_groups(text.replace(DOT, "0"), font, height)
+    ref = Part.makeCompound([f for g in _glyph_groups("0", font, height) for f in g]).BoundBox
+    r = ref.YLength * DOT_DIAMETER_RATIO / 2
+    faces = []
+    for ch, g in zip(text, groups):
+        if ch != DOT:
+            faces.extend(g)
+            continue
+        bb = Part.makeCompound(g).BoundBox
+        c = App.Vector((bb.XMin + bb.XMax) / 2, (ref.YMin + ref.YMax) / 2, 0)
+        faces.append(Part.Face(Part.Wire([Part.makeCircle(r, c)])))
     return faces
 
 
