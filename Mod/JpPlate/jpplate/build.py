@@ -27,7 +27,7 @@ def _bbox(text, font):
     return Part.makeCompound(_glyph_solids(text, font, 100.0)).BoundBox
 
 
-def text_shape(text, font, box, thickness, z0):
+def text_shape(text, font, box, thickness, z0, mirror_x=None):
     """box=(x0,y0,x1,y1,基準文字)。基準文字の高さが枠の高さになる倍率で拡縮し、
     枠の幅を超える場合のみ縮める。枠の中央に配置する。"""
     x0, y0, x1, y1, ref = box
@@ -44,7 +44,14 @@ def text_shape(text, font, box, thickness, z0):
     cx = (x0 + x1) / 2
     cy = (y0 + y1) / 2 - ((rb.YMin + rb.YMax) / 2) * s + 0  # 基準文字の中心を枠の中心に
     comp.translate(App.Vector(cx - (bb.XMin + bb.XMax) / 2, cy, z0))
-    solids = [f.extrude(App.Vector(0, 0, thickness)) for f in comp.Faces]
+    if mirror_x is not None:  # x=mirror_x の面で左右反転(裏面用)
+        comp = comp.mirror(App.Vector(mirror_x, 0, 0), App.Vector(1, 0, 0))
+    solids = []
+    for f in comp.Faces:
+        sd = f.extrude(App.Vector(0, 0, thickness))
+        if sd.Volume < 0:
+            sd.reverse()
+        solids.append(sd)
     return Part.makeCompound(solids)
 
 
@@ -55,15 +62,18 @@ def rounded_rect(w, h, r, t):
 
 
 def build_plate(region, cls, kana, number, font, scale=0.25,
-                base_t=2.0, text_t=0.8, hole_d=4.0, hole_margin=4.0):
-    """返り値: (base, text) いずれも Part.Shape。単位mm、縮尺適用済み。"""
+                base_t=2.0, text_t=0.8, hole_d=4.0, hole_margin=4.0,
+                back=("", "", "", ""), back_t=0.8):
+    """返り値: (base, text, back_text)。単位mm、縮尺適用済み。back_text は無ければ None。
+
+    back = (上段左, 上段右, 下段左(小), 下段(大))。空文字は無視。
+    裏面の文字は地から文字の形をくり抜いた象嵌で、底面(z=0)と面一になる。"""
     base_t_u = base_t / scale  # 縮尺前の座標系での厚み
-    base = rounded_rect(L.PLATE_W, L.PLATE_H, L.CORNER_R, base_t_u)
-    # キーリング穴(右上ではなく左上隅)
-    hole_r = hole_d / 2 / scale
-    hx = L.CORNER_R + hole_margin / scale
-    hy = L.PLATE_H - L.CORNER_R - hole_margin / scale + 2
+    base = L_rounded(base_t_u)
     if hole_d > 0:
+        hole_r = hole_d / 2 / scale
+        hx = L.CORNER_R + hole_margin / scale
+        hy = L.PLATE_H - L.CORNER_R - hole_margin / scale + 2
         hole = Part.makeCylinder(hole_r, base_t_u * 3, App.Vector(hx, hy, -1))
         base = base.cut(hole)
 
@@ -73,9 +83,34 @@ def build_plate(region, cls, kana, number, font, scale=0.25,
         parts.append(text_shape(txt, font, L.BOXES[key], text_t / scale, base_t_u))
     text = Part.makeCompound(parts)
 
-    for sh in (base, text):
+    back_text = None
+    tl, tr, bs, bb = back
+    if any(t.strip() for t in back):
+        if back_t >= base_t:
+            raise ValueError("裏面の深さは地の厚みより小さくしてください")
+        big = list(L.BACK_BOXES["bottom_big"])
+        if not bs.strip():
+            big[0] = L.BACK_BIG_FULL_X0
+        boxes = (("top_left", tl, None), ("top_right", tr, None),
+                 ("bottom_small", bs, None), ("bottom_big", bb, tuple(big)))
+        bparts = []
+        for key, txt, override in boxes:
+            if not txt.strip():
+                continue
+            box = override or L.BACK_BOXES[key]
+            bparts.append(text_shape(txt.strip(), font, box + (L.ref_char(txt),),
+                                     back_t / scale, 0.0, mirror_x=L.PLATE_W / 2))
+        back_text = Part.makeCompound(bparts)
+        base = base.cut(back_text)
+
+    shapes = [base, text] + ([back_text] if back_text else [])
+    for sh in shapes:
         sh.scale(scale)
-    return base, text
+    return base, text, back_text
+
+
+def L_rounded(base_t_u):
+    return rounded_rect(L.PLATE_W, L.PLATE_H, L.CORNER_R, base_t_u)
 
 
 def shape_to_mesh(shape, deflection=0.02):
