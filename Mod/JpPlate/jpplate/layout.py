@@ -37,9 +37,11 @@ def ref_char(text: str) -> str:
 
 
 def format_number(n: str) -> str:
-    """'1234' -> '12-34'、短い数字は '・・12' 形式。"""
+    """一連指定番号を整える。4桁なら '12-34'、3桁以下は右詰めで空きを '・' で埋め、ハイフンは付けない
+    ('12' -> '・・12'、'1' -> '・・・1')。ハイフンや '・' を含む入力はそのまま使う。"""
     n = n.strip()
     if "-" in n or "・" in n:
         return n
-    n = n.rjust(4, "・")
-    return n[:2] + "-" + n[2:]
+    if len(n) >= 4:
+        return n[:2] + "-" + n[2:]
+    return n.rjust(4, "・")
