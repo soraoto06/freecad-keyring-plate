@@ -76,3 +76,11 @@ def build_plate(region, cls, kana, number, font, scale=0.25,
     for sh in (base, text):
         sh.scale(scale)
     return base, text
+
+
+def shape_to_mesh(shape, deflection=0.02):
+    """Part.Shape -> (頂点リスト, 三角形リスト)。"""
+    import MeshPart
+    m = MeshPart.meshFromShape(Shape=shape, LinearDeflection=deflection, AngularDeflection=0.3)
+    pts, facets = m.Topology
+    return [(p.x, p.y, p.z) for p in pts], [tuple(f) for f in facets]

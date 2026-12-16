@@ -2,7 +2,7 @@
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "Mod", "JpPlate"))
 import FreeCAD as App
-import Mesh, MeshPart
+import MeshPart
 from jpplate.build import build_plate
 
 FONT = "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc"
@@ -16,18 +16,14 @@ t = doc.addObject("Part::Feature", "Text"); t.Shape = text
 doc.recompute()
 print("base valid", base.isValid(), "vol", base.Volume, "bbox", base.BoundBox)
 print("text valid", text.isValid(), "vol", text.Volume, "solids", len(text.Solids))
-meshes = []
 for name, sh in (("base", base), ("text", text)):
     m = MeshPart.meshFromShape(Shape=sh, LinearDeflection=0.02, AngularDeflection=0.3)
     m.write(os.path.join(out, name + ".stl"))
-    meshes.append(Mesh.Mesh(m))
 print("done")
 
-# --- 3MF出力(色ごとに別オブジェクト) ---
-objs = []
-for name, sh in (("Base", base), ("Text", text)):
-    mo = doc.addObject("Mesh::Feature", name + "Mesh")
-    mo.Mesh = MeshPart.meshFromShape(Shape=sh, LinearDeflection=0.02, AngularDeflection=0.3)
-    objs.append(mo)
-Mesh.export(objs, os.path.join(out, "plate.3mf"))
+# --- 3MF出力(Bambu Studio向け: 1オブジェクト・2パーツ・フィラメント1/2) ---
+from jpplate.export3mf import write_3mf
+from jpplate.build import shape_to_mesh
+write_3mf(os.path.join(out, "plate.3mf"), "plate",
+          [("Base", *shape_to_mesh(base), 1), ("Text", *shape_to_mesh(text), 2)])
 print("3mf written")

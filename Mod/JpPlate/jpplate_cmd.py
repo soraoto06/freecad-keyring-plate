@@ -80,15 +80,10 @@ def create_plate():
     doc.recompute()
     Gui.SendMsgToActiveView("ViewFit")
     if dlg.export.isChecked():
-        import Mesh, MeshPart
-        meshes = []
-        for o in objs:
-            m = doc.addObject("Mesh::Feature", o.Name + "Mesh")
-            m.Mesh = MeshPart.meshFromShape(Shape=o.Shape, LinearDeflection=0.02, AngularDeflection=0.3)
-            m.ViewObject.Visibility = False
-            meshes.append(m)
+        from jpplate.build import shape_to_mesh
+        from jpplate.export3mf import write_3mf
         path = os.path.join(dlg.outdir.text(), "plate_%s%s.3mf" % (dlg.region.text(), dlg.number.text()))
-        Mesh.export(meshes, path)
+        write_3mf(path, "plate", [("Base", *shape_to_mesh(base), 1), ("Text", *shape_to_mesh(text), 2)])
         App.Console.PrintMessage("3MF: %s\n" % path)
 
 
