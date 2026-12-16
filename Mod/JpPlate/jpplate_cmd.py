@@ -17,6 +17,35 @@ def _rgb(h):
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
+def _scrolled_form(dlg, root):
+    """左側の入力フォームをスクロール領域に入れ、OK/Cancel は領域の外(常に見える位置)に置く。"""
+    f = QtGui.QFormLayout()
+    box = QtGui.QWidget()
+    box.setLayout(f)
+    scroll = QtGui.QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QtGui.QFrame.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+    scroll.setWidget(box)
+    left = QtGui.QVBoxLayout()
+    left.addWidget(scroll)
+    root.addLayout(left)
+    dlg._left, dlg._scroll, dlg._box = left, scroll, box
+    return f
+
+
+def _fit_dialog(dlg):
+    """フォーム全体が収まればそのままの高さ、画面に収まらなければ画面の約85%にしてスクロールさせる。"""
+    box, scroll = dlg._box, dlg._scroll
+    scroll.setMinimumWidth(box.sizeHint().width() + scroll.verticalScrollBar().sizeHint().width() + 4)
+    want = box.sizeHint().height() + 70
+    try:
+        avail = QtGui.QApplication.primaryScreen().availableGeometry().height()
+    except Exception:
+        avail = 900
+    dlg.resize(dlg.sizeHint().width(), min(want, int(avail * 0.85)))
+
+
 class PlatePreview(QtGui.QWidget):
     """入力内容を表面・裏面で簡易表示する。配置の計算は build.text_shape と同じ考え方。"""
 
@@ -125,8 +154,7 @@ class PlateDialog(QtGui.QDialog):
         super().__init__(Gui.getMainWindow())
         self.setWindowTitle("日本ナンバープレート作成")
         root = QtGui.QHBoxLayout(self)
-        f = QtGui.QFormLayout()
-        root.addLayout(f)
+        f = _scrolled_form(self, root)
         self.type = QtGui.QComboBox()
         for label, _ in TYPES:
             self.type.addItem(label)
@@ -161,7 +189,7 @@ class PlateDialog(QtGui.QDialog):
         bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
-        f.addRow(bb)
+        self._left.addWidget(bb)
         self.preview = PlatePreview(self)
         root.addWidget(self.preview)
         for w in (self.region, self.cls, self.kana, self.number, self.b_top, self.b_big, self.font):
@@ -186,6 +214,7 @@ class PlateDialog(QtGui.QDialog):
 
 def create_plate():
     dlg = PlateDialog()
+    _fit_dialog(dlg)
     if not dlg.exec_():
         return
     ptype = TYPES[dlg.type.currentIndex()][1]
@@ -315,8 +344,7 @@ class NamePlateDialog(QtGui.QDialog):
         self.setWindowTitle("ネームプレート作成")
         self.sel_shape = sel_shape
         root = QtGui.QHBoxLayout(self)
-        f = QtGui.QFormLayout()
-        root.addLayout(f)
+        f = _scrolled_form(self, root)
         self.lines = QtGui.QPlainTextEdit("Taro Yamada\n山田太郎")
         self.lines.setFixedHeight(64)
         self.kind = QtGui.QComboBox()
@@ -324,8 +352,8 @@ class NamePlateDialog(QtGui.QDialog):
             self.kind.addItem(NP.SHAPE_LABELS[k], k)
         self.auto = QtGui.QCheckBox("文字からサイズを自動決定")
         self.auto.setChecked(True)
-        self.width = PlateDialog._spin(60, 5, 300, 1, 1)
-        self.height = PlateDialog._spin(20, 5, 300, 1, 1)
+        self.plate_w = PlateDialog._spin(60, 5, 300, 1, 1)
+        self.plate_h = PlateDialog._spin(20, 5, 300, 1, 1)
         self.text_h = PlateDialog._spin(8, 2, 40, 0.5, 1)
         self.margin = PlateDialog._spin(2.5, 0.5, 20, 0.5, 1)
         self.corner = PlateDialog._spin(3, 0, 50, 0.5, 1)
@@ -352,7 +380,7 @@ class NamePlateDialog(QtGui.QDialog):
         self.export = QtGui.QCheckBox("3MFも書き出す"); self.export.setChecked(True)
         self.outdir = QtGui.QLineEdit(os.path.expanduser("~/Documents"))
         for name, w in (("文字(1行1段)", self.lines), ("形", self.kind), ("", self.auto),
-                        ("幅(mm)", self.width), ("高さ(mm)", self.height),
+                        ("幅(mm)", self.plate_w), ("高さ(mm)", self.plate_h),
                         ("自動時の文字の高さ(mm)", self.text_h), ("余白(mm)", self.margin),
                         ("角丸の半径(mm)", self.corner), ("多角形の辺の数", self.sides),
                         ("面取りの大きさ(mm)", self.chamfer),
@@ -367,7 +395,7 @@ class NamePlateDialog(QtGui.QDialog):
         bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
-        f.addRow(bb)
+        self._left.addWidget(bb)
         self.preview = NamePreview()
         root.addWidget(self.preview)
         self.timer = QtCore.QTimer(self)
@@ -377,7 +405,7 @@ class NamePlateDialog(QtGui.QDialog):
         for w in (self.lines, self.points):
             w.textChanged.connect(self.timer.start)
         self.font.textChanged.connect(self.timer.start)
-        for w in (self.width, self.height, self.text_h, self.margin, self.corner, self.chamfer,
+        for w in (self.plate_w, self.plate_h, self.text_h, self.margin, self.corner, self.chamfer,
                   self.base_t, self.text_t, self.rim_w, self.hole_d):
             w.valueChanged.connect(self.timer.start)
         self.sides.valueChanged.connect(self.timer.start)
@@ -396,7 +424,7 @@ class NamePlateDialog(QtGui.QDialog):
     def make_plan(self):
         return NP.plan_nameplate(
             self.lines.toPlainText().splitlines(), self.font.text(),
-            kind=self.kind.currentData(), width=self.width.value(), height=self.height.value(),
+            kind=self.kind.currentData(), width=self.plate_w.value(), height=self.plate_h.value(),
             auto=self.auto.isChecked(), text_h=self.text_h.value(), margin=self.margin.value(),
             corner_r=self.corner.value(), sides=self.sides.value(), chamfer=self.chamfer.value(),
             points=self.points.toPlainText(), shape=self.sel_shape,
@@ -415,6 +443,7 @@ def create_nameplate():
     sel = Gui.Selection.getSelection()
     sel_shape = sel[0].Shape if sel and hasattr(sel[0], "Shape") else None
     dlg = NamePlateDialog(sel_shape)
+    _fit_dialog(dlg)
     if not dlg.exec_():
         return
     try:
