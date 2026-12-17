@@ -117,7 +117,7 @@ def pick_font(font, key):
 
 
 def build_plate(region, cls, kana, number, font, scale=0.15,
-                base_t=2.0, text_t=0.8, hole_d=4.0, hole_margin=4.0,
+                base_t=2.0, text_t=0.8, hole_d=4.0, hole_margin=L.HOLE_MARGIN,
                 back=("", ""), back_t=0.8, back_small="top"):
     """返り値: (base, text, back_text)。単位mm、縮尺適用済み。back_text は無ければ None。
 

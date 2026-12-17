@@ -349,8 +349,8 @@ class PlatePreview(QtGui.QWidget):
         d = self.dlg.hole_d.value()
         if d > 0:
             sc = self.dlg.scale.value()
-            hx = L.CORNER_R + 4.0 / sc
-            hy = H - L.CORNER_R - 4.0 / sc + 2
+            hx = L.CORNER_R + L.HOLE_MARGIN / sc
+            hy = H - L.CORNER_R - L.HOLE_MARGIN / sc + 2
             if back:
                 hx = W - hx
             p.setBrush(QtGui.QColor("#dddddd"))
