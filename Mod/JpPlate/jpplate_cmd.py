@@ -295,7 +295,7 @@ class PlatePreview(QtGui.QWidget):
         if lo < -bh / 2 - bh * 0.02 or hi > bh / 2 + bh * 0.02:
             s = bh / bb.height()
             ref_mid = bb.center().y()
-        sx = min(s, bw / bb.width())
+        sx, s = L.fit_scales(s, bb.width(), bw)
         cx = rect.x() + (x0 + x1) / 2 * k
         cy = rect.y() + (H - (y0 + y1) / 2) * k
         tr = QtGui.QTransform()

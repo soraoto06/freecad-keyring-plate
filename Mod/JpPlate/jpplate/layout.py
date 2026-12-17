@@ -54,6 +54,20 @@ def back_boxes(small_pos="top"):
     return BACK_BOXES_BY_SMALL[small_pos]
 
 
+MIN_ASPECT = 0.7  # 幅が足りないとき、文字を横に潰してよい限度(元の幅に対する比)。これ以上は高さも縮める
+
+
+def fit_scales(s, natural_w, box_w):
+    """枠の幅に収まる (横の倍率, 縦の倍率) を返す。s は高さから決めた倍率、natural_w は倍率1での文字列の幅。
+    収まらなければまず横だけ縮め、MIN_ASPECT を下回るなら縦も同じ比率で縮めて字の形を保つ。"""
+    sx = min(s, box_w / natural_w)
+    if sx < s * MIN_ASPECT:
+        k = box_w / (natural_w * s * MIN_ASPECT)  # 縦横を同じ比率で縮めて、潰れ具合を限度に止める
+        s *= k
+        sx = s * MIN_ASPECT
+    return sx, s
+
+
 def ref_char(text: str) -> str:
     """高さの基準にする文字。英数字だけなら "0"、日本語が混じれば "品"。"""
     return "0" if text.isascii() else "品"

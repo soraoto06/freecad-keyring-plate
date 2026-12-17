@@ -14,7 +14,8 @@ def _glyph_groups(text, font, height):
     wires_per_glyph = Part.makeWireString(text, font, height, 0)
     groups = []
     for wires in wires_per_glyph:
-        fs = sorted((Part.Face(w) for w in wires), key=lambda f: -f.Area)
+        # 空白は長さ0の輪郭として返るので飛ばす(面にできない)
+        fs = sorted((Part.Face(w) for w in wires if w.Length > 1e-9), key=lambda f: -f.Area)
         glyph = []
         for f in fs:
             for i, g in enumerate(glyph):
@@ -57,7 +58,7 @@ def _bbox(text, font, dots=False):
 
 def text_faces(text, font, box, mirror_x=None, dots=False):
     """box=(x0,y0,x1,y1,基準文字)に配置した平面フェイスの Compound(z=0)を返す。
-    基準文字の高さが枠の高さになる倍率で拡縮し、枠の幅を超える場合は高さを保って横だけ縮める。
+    基準文字の高さが枠の高さになる倍率で拡縮し、枠の幅を超える場合は横を縮める(潰しすぎない範囲で、それ以上は縦も縮める)。
     j, y, g など基準文字の範囲を超える文字があるときは、外形が枠に収まるよう全体を縮める。"""
     x0, y0, x1, y1, ref = box
     faces = _glyph_solids(text, font, 100.0, dots)
@@ -74,7 +75,7 @@ def text_faces(text, font, box, mirror_x=None, dots=False):
     if lo < -box_h / 2 - tol or hi > box_h / 2 + tol:
         s = box_h / bb.YLength
         ref_mid = (bb.YMin + bb.YMax) / 2
-    sx = min(s, (x1 - x0) / bb.XLength)  # 幅が足りないときは高さを保って横だけ縮める
+    sx, s = L.fit_scales(s, bb.XLength, x1 - x0)  # 幅が足りないときは横を縮め、潰れすぎなら縦も縮める
     m = App.Matrix()
     m.scale(sx, s, 1)
     comp = comp.transformGeometry(m)
