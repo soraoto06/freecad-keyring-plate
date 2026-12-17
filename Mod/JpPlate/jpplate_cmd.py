@@ -6,6 +6,7 @@ from PySide import QtGui, QtCore
 
 from jpplate import layout as L
 from jpplate.build import build_plate
+from jpplate.fontweight import weight_variants
 
 # 日本語フォントの候補(見つかった最初のものを既定にする)
 _WIN_FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
@@ -52,6 +53,69 @@ def _pick_font_file(parent, current):
         "フォント (*.ttf *.otf *.ttc *.TTF *.OTF *.TTC)",
         options=QtGui.QFileDialog.DontUseNativeDialog)
     return os.path.normpath(path) if path else ""
+
+
+class FontField(QtGui.QWidget):
+    """フォントのパス欄 + 太さの選択 + 「選ぶ...」ボタン。
+    太さは同じ書体の太さ違いのファイルに切り替える(fontweight.weight_variants)。
+    fallback を渡すと、空欄のときはそのフォントの太さ違いを候補に出す(項目ごとのフォント用)。"""
+
+    def __init__(self, text="", placeholder="", fallback=None):
+        super().__init__()
+        self.fallback = fallback
+        self.edit = QtGui.QLineEdit(text)
+        if placeholder:
+            self.edit.setPlaceholderText(placeholder)
+        self.edit.setMinimumWidth(150)
+        self.weight = QtGui.QComboBox()
+        self.weight.setToolTip("同じ書体の太さ違いのフォントファイルに切り替えます")
+        btn = QtGui.QPushButton("選ぶ...")
+        btn.clicked.connect(self._browse)
+        lay = QtGui.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.edit, 1)
+        lay.addWidget(self.weight)
+        lay.addWidget(btn)
+        self.edit.textChanged.connect(self._refresh_weights)
+        if fallback is not None:
+            fallback.edit.textChanged.connect(self._refresh_weights)
+        self.weight.activated.connect(self._weight_chosen)
+        self._refresh_weights()
+
+    def text(self):
+        return self.edit.text()
+
+    def setText(self, t):
+        self.edit.setText(t)
+
+    def _refresh_weights(self):
+        path = self.edit.text().strip()
+        follow = not path and self.fallback is not None  # 空欄: 共通フォントの太さ違いを出す
+        variants = weight_variants(self.fallback.text().strip() if follow else path)
+        key = lambda q: os.path.normcase(os.path.normpath(q))
+        self.weight.blockSignals(True)
+        self.weight.clear()
+        idx = 0
+        if follow:
+            self.weight.addItem("共通と同じ", "")
+        for label, q in variants:
+            self.weight.addItem(label, q)
+            if path and key(q) == key(path):
+                idx = self.weight.count() - 1
+        if self.weight.count() == 0:
+            self.weight.addItem("太さ -", "")
+        self.weight.setCurrentIndex(idx)
+        self.weight.setEnabled(len(variants) >= 2)
+        self.weight.blockSignals(False)
+
+    def _weight_chosen(self, i):
+        self.edit.setText(self.weight.itemData(i) or "")
+
+    def _browse(self):
+        start = self.edit.text().strip() or (self.fallback.text() if self.fallback else "")
+        path = _pick_font_file(self, start)
+        if path:
+            self.edit.setText(path)
 
 
 def _check_fonts(paths):
@@ -179,38 +243,39 @@ class PlatePreview(QtGui.QWidget):
         super().__init__()
         self.dlg = dlg
         self.setMinimumSize(520, 590)
-        self._family_cache = {}
+        self._raw_cache = {}
 
-    def _family(self, path):
-        if path not in self._family_cache:
-            fam = None
-            if os.path.exists(path):
-                fid = QtGui.QFontDatabase.addApplicationFont(path)
-                fams = QtGui.QFontDatabase.applicationFontFamilies(fid) if fid >= 0 else []
-                fam = fams[0] if fams else None
-            self._family_cache[path] = fam
-        return self._family_cache[path]
+    def _raw(self, path):
+        """フォントファイルそのものを読み込む(書体名で探すと太さ違いの区別が付かないため)。"""
+        if path not in self._raw_cache:
+            raw = QtGui.QRawFont(path, 100) if os.path.isfile(path) else None
+            self._raw_cache[path] = raw if raw is not None and raw.isValid() else None
+        return self._raw_cache[path]
 
     @staticmethod
-    def _path(font, text, dots=False):
+    def _glyphs(raw, text):
+        """文字ごとの (字形パス, 送り幅)。"""
+        idx = raw.glyphIndexesForString(text)
+        adv = raw.advancesForGlyphIndexes(idx)
+        return [(raw.pathForGlyph(g), a.x()) for g, a in zip(idx, adv)]
+
+    @classmethod
+    def _path(cls, font, text, dots=False):
+        """font は QRawFont。「・」は dots=True のとき数字と同じ幅のマスの中央に小さな丸を置く
+        (build.py と同じ考え方)。"""
         pth = QtGui.QPainterPath()
-        if not dots or L_DOT not in text:
-            pth.addText(0, 0, font, text)
-            return pth
-        # 「・」は数字と同じ幅のマスの中央に小さな丸を置く(build.py と同じ考え方)
-        fm = QtGui.QFontMetricsF(font)
-        zero = QtGui.QPainterPath()
-        zero.addText(0, 0, font, "0")
-        zb = zero.boundingRect()
-        r = zb.height() * 0.14 / 2
+        zb = None
+        if dots and L_DOT in text:
+            zb = cls._glyphs(font, "0")[0][0].boundingRect()
         x = 0.0
         for ch in text:
-            c = "0" if ch == L_DOT else ch
-            adv = fm.horizontalAdvance(c) if hasattr(fm, "horizontalAdvance") else fm.width(c)
-            if ch == L_DOT:
+            gp, adv = cls._glyphs(font, "0" if (zb is not None and ch == L_DOT) else ch)[0]
+            if zb is not None and ch == L_DOT:
+                r = zb.height() * 0.14 / 2
                 pth.addEllipse(QtCore.QPointF(x + adv / 2, zb.center().y()), r, r)
             else:
-                pth.addText(x, 0, font, ch)
+                gp.translate(x, 0)
+                pth.addPath(gp)
             x += adv
         return pth
 
@@ -240,12 +305,7 @@ class PlatePreview(QtGui.QWidget):
         return tr.map(pth)
 
     def _font(self, key):
-        fam = self._family(self.dlg.font_for(key))
-        if fam is None:
-            return None
-        font = QtGui.QFont(fam)
-        font.setPixelSize(100)
-        return font
+        return self._raw(self.dlg.font_for(key))
 
     def _center_upper_row(self, items, k, rect, H):
         """地名・分類番号を実際の幅で測り、まとめて左右中央に置いた枠に差し替える(build.py と同じ)。"""
@@ -354,7 +414,7 @@ class PlateDialog(QtGui.QDialog):
         self.back_pos = QtGui.QComboBox()
         self.back_pos.addItem("小さい文字が上")
         self.back_pos.addItem("小さい文字が下")
-        self.font = QtGui.QLineEdit(DEFAULT_FONT)
+        self.font = FontField(DEFAULT_FONT)
         self.export = QtGui.QCheckBox("3MFも書き出す")
         self.export.setChecked(True)
         self.outdir = QtGui.QLineEdit(DEFAULT_OUTDIR)
@@ -362,12 +422,7 @@ class PlateDialog(QtGui.QDialog):
         for name, w in (("種別", self.type), ("地名", self.region), ("分類番号", self.cls),
                         ("ひらがな", self.kana), ("数字", self.number), ("縮尺", self.scale)):
             f.addRow(name, w)
-        row = QtGui.QHBoxLayout()
-        row.addWidget(self.font)
-        browse = QtGui.QPushButton("選ぶ...")
-        browse.clicked.connect(self._browse_font)
-        row.addWidget(browse)
-        f.addRow("フォント(共通)", row)
+        f.addRow("フォント(共通)", self.font)
 
         # 詳細な設定(折りたたみ)
         fd = _add_details(self, f)
@@ -381,16 +436,9 @@ class PlateDialog(QtGui.QDialog):
         # 項目ごとのフォント(空欄なら共通フォントを使う)
         self.item_fonts = {}
         for key, label in FONT_ITEMS:
-            edit = QtGui.QLineEdit()
-            edit.setPlaceholderText("空欄 = 共通フォント")
-            edit.setMinimumWidth(150)
-            btn = QtGui.QPushButton("選ぶ...")
-            btn.clicked.connect(lambda _=False, e=edit: self._browse_item_font(e))
-            r = QtGui.QHBoxLayout()
-            r.addWidget(edit)
-            r.addWidget(btn)
-            fd.addRow("フォント: " + label, r)
-            self.item_fonts[key] = edit
+            ff = FontField(placeholder="空欄 = 共通フォント", fallback=self.font)
+            fd.addRow("フォント: " + label, ff)
+            self.item_fonts[key] = ff
         fd.addRow("", self.export)
         fd.addRow("出力フォルダ", self.outdir)
         bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
@@ -399,23 +447,13 @@ class PlateDialog(QtGui.QDialog):
         self._left.addWidget(bb)
         self.preview = PlatePreview(self)
         root.addWidget(self.preview)
-        for w in (self.region, self.cls, self.kana, self.number, self.b_top, self.b_big, self.font,
-                  *self.item_fonts.values()):
+        for w in (self.region, self.cls, self.kana, self.number, self.b_top, self.b_big, self.font.edit,
+                  *(ff.edit for ff in self.item_fonts.values())):
             w.textChanged.connect(self.preview.update)
         for w in (self.scale, self.hole_d, self.base_t):
             w.valueChanged.connect(self.preview.update)
         self.type.currentIndexChanged.connect(self.preview.update)
         self.back_pos.currentIndexChanged.connect(self.preview.update)
-
-    def _browse_font(self):
-        path = _pick_font_file(self, self.font.text())
-        if path:
-            self.font.setText(path)
-
-    def _browse_item_font(self, edit):
-        path = _pick_font_file(self, edit.text().strip() or self.font.text())
-        if path:
-            edit.setText(path)
 
     def back_small_pos(self):
         return "top" if self.back_pos.currentIndex() == 0 else "bottom"
@@ -609,19 +647,14 @@ class NamePlateDialog(QtGui.QDialog):
         for label, col in COLORS:
             self.c_base.addItem(label, col); self.c_text.addItem(label, col)
         self.c_base.setCurrentIndex(0); self.c_text.setCurrentIndex(1)
-        self.font = QtGui.QLineEdit(DEFAULT_FONT)
-        browse = QtGui.QPushButton("選ぶ...")
-        browse.clicked.connect(self._browse_font)
+        self.font = FontField(DEFAULT_FONT)
         self.export = QtGui.QCheckBox("3MFも書き出す"); self.export.setChecked(True)
         self.outdir = QtGui.QLineEdit(DEFAULT_OUTDIR)
         # 基本項目(常に表示)
         f.addRow("文字(1行1段)", self.lines)
         f.addRow("形", self.kind)
         f.addRow("", self.auto)
-        row = QtGui.QHBoxLayout()
-        row.addWidget(self.font)
-        row.addWidget(browse)
-        f.addRow("フォント", row)
+        f.addRow("フォント", self.font)
 
         # 詳細な設定(折りたたみ)
         fd = _add_details(self, f)
@@ -648,7 +681,7 @@ class NamePlateDialog(QtGui.QDialog):
         self.timer.timeout.connect(self.refresh)
         for w in (self.lines, self.points):
             w.textChanged.connect(self.timer.start)
-        self.font.textChanged.connect(self.timer.start)
+        self.font.edit.textChanged.connect(self.timer.start)
         for w in (self.plate_w, self.plate_h, self.text_h, self.margin, self.corner, self.chamfer,
                   self.base_t, self.text_t, self.rim_w, self.hole_d):
             w.valueChanged.connect(self.timer.start)
@@ -665,10 +698,6 @@ class NamePlateDialog(QtGui.QDialog):
         if self.kind.currentData() == "points":
             self.details_btn.setChecked(True)
 
-    def _browse_font(self):
-        path = _pick_font_file(self, self.font.text())
-        if path:
-            self.font.setText(path)
 
     def make_plan(self):
         _check_fonts([self.font.text()])
