@@ -271,7 +271,7 @@ class PlateDialog(QtGui.QDialog):
         self.cls = QtGui.QLineEdit("300")
         self.kana = QtGui.QLineEdit("あ")
         self.number = QtGui.QLineEdit("1234")
-        self.scale = self._spin(0.25, 0.05, 1.0, 0.05, 2)
+        self.scale = self._spin(0.15, 0.05, 1.0, 0.05, 2)
         self.base_t = self._spin(2.0, 0.4, 10, 0.2, 1)
         self.text_t = self._spin(0.8, 0.2, 5, 0.2, 1)
         self.hole_d = self._spin(4.0, 0, 20, 0.5, 1)
