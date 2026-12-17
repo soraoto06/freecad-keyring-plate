@@ -22,6 +22,21 @@ BOXES = {
     "number": (92.0, 16.0, 312.0, 92.0, "0"),
 }
 
+UPPER_GAP = BOXES["class"][0] - BOXES["region"][2]  # 地名と分類番号のすき間
+
+
+def upper_row_boxes(region_w, class_w):
+    """上の段(地名・分類番号)を1つのまとまりとしてプレートの左右中央に置いた枠を返す。
+    region_w, class_w は BOXES の枠に収めたときの実際の文字幅(mm)。0 の項目は元の枠のまま。
+    地名が枠いっぱいで分類番号が短いときなどに、段全体が片側に寄るのを防ぐ。"""
+    r, c = BOXES["region"], BOXES["class"]
+    if region_w <= 0 or class_w <= 0:
+        return {"region": r, "class": c}
+    x = (PLATE_W - (region_w + UPPER_GAP + class_w)) / 2
+    xc = x + region_w + UPPER_GAP
+    return {"region": (x, r[1], x + region_w, r[3], r[4]),
+            "class": (xc, c[1], xc + class_w, c[3], c[4])}
+
 
 # 裏面の文字枠。裏返して見たときの座標で定義する(作成時に左右反転する)。
 # (x0, y0, x1, y1)。基準文字は文字列から自動で決める。

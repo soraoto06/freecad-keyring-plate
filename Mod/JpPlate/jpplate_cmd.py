@@ -237,6 +237,27 @@ class PlatePreview(QtGui.QWidget):
         tr.translate(-bb.center().x(), -ref_mid)
         return tr.map(pth)
 
+    def _font(self, key):
+        fam = self._family(self.dlg.font_for(key))
+        if fam is None:
+            return None
+        font = QtGui.QFont(fam)
+        font.setPixelSize(100)
+        return font
+
+    def _center_upper_row(self, items, k, rect, H):
+        """地名・分類番号を実際の幅で測り、まとめて左右中央に置いた枠に差し替える(build.py と同じ)。"""
+        widths = {}
+        for key, text, box in items:
+            if key in ("region", "class"):
+                font, t = self._font(key), text.strip()
+                pth = self._fit(font, t, box, k, rect, H) if font is not None and t else None
+                widths[key] = pth.boundingRect().width() / k if pth is not None else 0.0
+        if len(widths) < 2:
+            return items
+        boxes = L.upper_row_boxes(widths["region"], widths["class"])
+        return [(key, text, boxes.get(key, box)) for key, text, box in items]
+
     def _draw_plate(self, p, rect, items, bg, fg, back):
         W, H = L.PLATE_W, L.PLATE_H
         k = rect.width() / W
@@ -246,15 +267,15 @@ class PlatePreview(QtGui.QWidget):
         p.setPen(QtCore.Qt.NoPen)
         p.setBrush(QtGui.QColor(fg))
         bad = False
+        if not back:
+            items = self._center_upper_row(items, k, rect, H)
         for key, text, box in items:
             if not text.strip():
                 continue
-            fam = self._family(self.dlg.font_for(key))
-            if fam is None:
+            font = self._font(key)
+            if font is None:
                 bad = True
                 continue
-            font = QtGui.QFont(fam)
-            font.setPixelSize(100)
             path = self._fit(font, text.strip(), box, k, rect, H, box is L.BOXES["number"])
             if path is not None:
                 p.drawPath(path)

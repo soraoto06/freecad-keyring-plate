@@ -135,10 +135,14 @@ def build_plate(region, cls, kana, number, font, scale=0.15,
         hole = Part.makeCylinder(hole_r, base_t_u * 3, App.Vector(hx, hy, -1))
         base = base.cut(hole)
 
+    # 上の段は地名・分類番号の実際の幅を測ってから、まとめて左右中央に置く
+    widths = {k: (text_faces(t, pick_font(font, k), L.BOXES[k]).BoundBox.XLength if t.strip() else 0.0)
+              for k, t in (("region", region), ("class", cls))}
+    boxes = dict(L.BOXES, **L.upper_row_boxes(widths["region"], widths["class"]))
     parts = []
     for key, txt in (("region", region), ("class", cls),
                      ("kana", kana), ("number", L.format_number(number))):
-        parts.append(text_shape(txt, pick_font(font, key), L.BOXES[key], text_t / scale, base_t_u,
+        parts.append(text_shape(txt, pick_font(font, key), boxes[key], text_t / scale, base_t_u,
                                 dots=(key == "number")))
     text = Part.makeCompound(parts)
 
