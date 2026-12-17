@@ -46,6 +46,39 @@ def _fit_dialog(dlg):
     dlg.resize(dlg.sizeHint().width(), min(want, int(avail * 0.85)))
 
 
+def _add_details(dlg, f):
+    """フォーム f に「詳細な設定」の折りたたみ行を足し、中身を入れる QFormLayout を返す。"""
+    dlg.details_btn = QtGui.QToolButton()
+    dlg.details_btn.setText("詳細な設定")
+    dlg.details_btn.setCheckable(True)
+    dlg.details_btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+    dlg.details_btn.setArrowType(QtCore.Qt.RightArrow)
+    dlg.details_btn.setStyleSheet("QToolButton { border: none; font-weight: bold; }")
+    dlg.details = QtGui.QWidget()
+    dlg.details.setVisible(False)
+    fd = QtGui.QFormLayout(dlg.details)
+    fd.setContentsMargins(12, 0, 0, 0)
+    dlg.details_btn.toggled.connect(lambda on: _toggle_details(dlg, on))
+    f.addRow(dlg.details_btn)
+    f.addRow(dlg.details)
+    return fd
+
+
+def _toggle_details(dlg, on):
+    dlg.details.setVisible(on)
+    dlg.details_btn.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
+    dlg._box.layout().activate()
+    # 開いたときに入力欄が切れないよう、左の幅と高さを合わせ直す
+    sb = dlg._scroll.verticalScrollBar().sizeHint().width() + 4
+    dlg._scroll.setMinimumWidth(dlg._box.sizeHint().width() + sb)
+    try:
+        avail = QtGui.QApplication.primaryScreen().availableGeometry().height()
+    except Exception:
+        avail = 900
+    want_h = min(dlg._box.sizeHint().height() + 70, int(avail * 0.85))
+    dlg.resize(max(dlg.width(), dlg.sizeHint().width()), max(dlg.height(), want_h) if on else dlg.height())
+
+
 L_DOT = "・"
 
 
@@ -264,19 +297,7 @@ class PlateDialog(QtGui.QDialog):
         f.addRow("フォント(共通)", row)
 
         # 詳細な設定(折りたたみ)
-        self.details_btn = QtGui.QToolButton()
-        self.details_btn.setText("詳細な設定")
-        self.details_btn.setCheckable(True)
-        self.details_btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
-        self.details_btn.setArrowType(QtCore.Qt.RightArrow)
-        self.details_btn.setStyleSheet("QToolButton { border: none; font-weight: bold; }")
-        self.details = QtGui.QWidget()
-        self.details.setVisible(False)
-        fd = QtGui.QFormLayout(self.details)
-        fd.setContentsMargins(12, 0, 0, 0)
-        self.details_btn.toggled.connect(self._toggle_details)
-        f.addRow(self.details_btn)
-        f.addRow(self.details)
+        fd = _add_details(self, f)
         for name, w in (("地の厚み(mm)", self.base_t),
                         ("文字の高さ(mm)", self.text_t), ("穴の直径(mm, 0で無し)", self.hole_d),
                         ("裏面 小さい文字  例:ロードスター", self.b_top),
@@ -319,21 +340,6 @@ class PlateDialog(QtGui.QDialog):
             "フォント (*.ttf *.otf *.ttc)")
         if path:
             self.font.setText(path)
-
-    def _toggle_details(self, on):
-        self.details.setVisible(on)
-        self.details_btn.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
-        self._box.layout().activate()
-        # 開いたときに入力欄が切れないよう、左の幅と高さを合わせ直す
-        sb = self._scroll.verticalScrollBar().sizeHint().width() + 4
-        need_w = self._box.sizeHint().width() + sb
-        self._scroll.setMinimumWidth(need_w)
-        try:
-            avail = QtGui.QApplication.primaryScreen().availableGeometry().height()
-        except Exception:
-            avail = 900
-        want_h = min(self._box.sizeHint().height() + 70, int(avail * 0.85))
-        self.resize(max(self.width(), self.sizeHint().width()), max(self.height(), want_h) if on else self.height())
 
     def _browse_item_font(self, edit):
         start = edit.text().strip() or self.font.text()
@@ -533,12 +539,22 @@ class NamePlateDialog(QtGui.QDialog):
             self.c_base.addItem(label, col); self.c_text.addItem(label, col)
         self.c_base.setCurrentIndex(0); self.c_text.setCurrentIndex(1)
         self.font = QtGui.QLineEdit(DEFAULT_FONT)
-        browse = QtGui.QPushButton("フォントを選ぶ...")
+        browse = QtGui.QPushButton("選ぶ...")
         browse.clicked.connect(self._browse_font)
         self.export = QtGui.QCheckBox("3MFも書き出す"); self.export.setChecked(True)
         self.outdir = QtGui.QLineEdit(os.path.expanduser("~/Documents"))
-        for name, w in (("文字(1行1段)", self.lines), ("形", self.kind), ("", self.auto),
-                        ("幅(mm)", self.plate_w), ("高さ(mm)", self.plate_h),
+        # 基本項目(常に表示)
+        f.addRow("文字(1行1段)", self.lines)
+        f.addRow("形", self.kind)
+        f.addRow("", self.auto)
+        row = QtGui.QHBoxLayout()
+        row.addWidget(self.font)
+        row.addWidget(browse)
+        f.addRow("フォント", row)
+
+        # 詳細な設定(折りたたみ)
+        fd = _add_details(self, f)
+        for name, w in (("幅(mm)", self.plate_w), ("高さ(mm)", self.plate_h),
                         ("自動時の文字の高さ(mm)", self.text_h), ("余白(mm)", self.margin),
                         ("角丸の半径(mm)", self.corner), ("多角形の辺の数", self.sides),
                         ("面取りの大きさ(mm)", self.chamfer),
@@ -547,9 +563,8 @@ class NamePlateDialog(QtGui.QDialog):
                         ("縁の幅(mm, 0で無し)", self.rim_w),
                         ("穴の直径(mm, 0で無し)", self.hole_d), ("穴の位置", self.hole_side),
                         ("", self.ear), ("地の色(表示用)", self.c_base), ("文字の色(表示用)", self.c_text),
-                        ("フォントファイル", self.font), ("", browse),
                         ("", self.export), ("出力フォルダ", self.outdir)):
-            f.addRow(name, w)
+            fd.addRow(name, w)
         bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -571,7 +586,13 @@ class NamePlateDialog(QtGui.QDialog):
             w.currentIndexChanged.connect(self.timer.start)
         for w in (self.auto, self.ear):
             w.toggled.connect(self.timer.start)
+        self.kind.currentIndexChanged.connect(self._kind_changed)
         self.timer.start()
+
+    def _kind_changed(self):
+        # 座標リストは詳細の中にあるので、選んだら詳細を開く
+        if self.kind.currentData() == "points":
+            self.details_btn.setChecked(True)
 
     def _browse_font(self):
         path, _ = QtGui.QFileDialog.getOpenFileName(
