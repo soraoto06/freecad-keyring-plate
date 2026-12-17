@@ -252,32 +252,53 @@ class PlateDialog(QtGui.QDialog):
         self.export = QtGui.QCheckBox("3MFも書き出す")
         self.export.setChecked(True)
         self.outdir = QtGui.QLineEdit(os.path.expanduser("~/Documents"))
+        # 基本項目(常に表示)
         for name, w in (("種別", self.type), ("地名", self.region), ("分類番号", self.cls),
-                        ("ひらがな", self.kana), ("数字", self.number),
-                        ("縮尺", self.scale), ("地の厚み(mm)", self.base_t),
+                        ("ひらがな", self.kana), ("数字", self.number), ("縮尺", self.scale)):
+            f.addRow(name, w)
+        row = QtGui.QHBoxLayout()
+        row.addWidget(self.font)
+        browse = QtGui.QPushButton("選ぶ...")
+        browse.clicked.connect(self._browse_font)
+        row.addWidget(browse)
+        f.addRow("フォント(共通)", row)
+
+        # 詳細な設定(折りたたみ)
+        self.details_btn = QtGui.QToolButton()
+        self.details_btn.setText("詳細な設定")
+        self.details_btn.setCheckable(True)
+        self.details_btn.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.details_btn.setArrowType(QtCore.Qt.RightArrow)
+        self.details_btn.setStyleSheet("QToolButton { border: none; font-weight: bold; }")
+        self.details = QtGui.QWidget()
+        self.details.setVisible(False)
+        fd = QtGui.QFormLayout(self.details)
+        fd.setContentsMargins(12, 0, 0, 0)
+        self.details_btn.toggled.connect(self._toggle_details)
+        f.addRow(self.details_btn)
+        f.addRow(self.details)
+        for name, w in (("地の厚み(mm)", self.base_t),
                         ("文字の高さ(mm)", self.text_t), ("穴の直径(mm, 0で無し)", self.hole_d),
                         ("裏面 小さい文字  例:ロードスター", self.b_top),
                         ("裏面 大きい文字  例:ND5RC", self.b_big),
                         ("裏面の配置", self.back_pos),
-                        ("裏面の文字の深さ(mm)", self.back_t),
-                        ("フォントファイル", self.font), ("", self.export),
-                        ("出力フォルダ", self.outdir)):
-            f.addRow(name, w)
-        browse = QtGui.QPushButton("フォントを選ぶ...")
-        browse.clicked.connect(self._browse_font)
-        f.addRow("", browse)
-        # 項目ごとのフォント(空欄なら上の共通フォントを使う)
+                        ("裏面の文字の深さ(mm)", self.back_t)):
+            fd.addRow(name, w)
+        # 項目ごとのフォント(空欄なら共通フォントを使う)
         self.item_fonts = {}
         for key, label in FONT_ITEMS:
             edit = QtGui.QLineEdit()
             edit.setPlaceholderText("空欄 = 共通フォント")
+            edit.setMinimumWidth(150)
             btn = QtGui.QPushButton("選ぶ...")
             btn.clicked.connect(lambda _=False, e=edit: self._browse_item_font(e))
-            row = QtGui.QHBoxLayout()
-            row.addWidget(edit)
-            row.addWidget(btn)
-            f.addRow("フォント: " + label, row)
+            r = QtGui.QHBoxLayout()
+            r.addWidget(edit)
+            r.addWidget(btn)
+            fd.addRow("フォント: " + label, r)
             self.item_fonts[key] = edit
+        fd.addRow("", self.export)
+        fd.addRow("出力フォルダ", self.outdir)
         bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -298,6 +319,21 @@ class PlateDialog(QtGui.QDialog):
             "フォント (*.ttf *.otf *.ttc)")
         if path:
             self.font.setText(path)
+
+    def _toggle_details(self, on):
+        self.details.setVisible(on)
+        self.details_btn.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
+        self._box.layout().activate()
+        # 開いたときに入力欄が切れないよう、左の幅と高さを合わせ直す
+        sb = self._scroll.verticalScrollBar().sizeHint().width() + 4
+        need_w = self._box.sizeHint().width() + sb
+        self._scroll.setMinimumWidth(need_w)
+        try:
+            avail = QtGui.QApplication.primaryScreen().availableGeometry().height()
+        except Exception:
+            avail = 900
+        want_h = min(self._box.sizeHint().height() + 70, int(avail * 0.85))
+        self.resize(max(self.width(), self.sizeHint().width()), max(self.height(), want_h) if on else self.height())
 
     def _browse_item_font(self, edit):
         start = edit.text().strip() or self.font.text()
