@@ -29,6 +29,8 @@ def _default_font():
 
 
 DEFAULT_FONT = _default_font()
+# 3MF の既定の出力先(Documents 直下に専用フォルダを作って入れる)
+DEFAULT_OUTDIR = os.path.normpath(os.path.join(os.path.expanduser("~"), "Documents", "JpPlate"))
 
 
 def _font_dir(current):
@@ -355,7 +357,7 @@ class PlateDialog(QtGui.QDialog):
         self.font = QtGui.QLineEdit(DEFAULT_FONT)
         self.export = QtGui.QCheckBox("3MFも書き出す")
         self.export.setChecked(True)
-        self.outdir = QtGui.QLineEdit(os.path.expanduser("~/Documents"))
+        self.outdir = QtGui.QLineEdit(DEFAULT_OUTDIR)
         # 基本項目(常に表示)
         for name, w in (("種別", self.type), ("地名", self.region), ("分類番号", self.cls),
                         ("ひらがな", self.kana), ("数字", self.number), ("縮尺", self.scale)):
@@ -466,6 +468,7 @@ def create_plate():
     if dlg.export.isChecked():
         from jpplate.build import shape_to_mesh
         from jpplate.export3mf import write_3mf
+        os.makedirs(dlg.outdir.text(), exist_ok=True)
         path = os.path.join(dlg.outdir.text(), "plate_%s%s.3mf" % (dlg.region.text(), dlg.number.text()))
         parts = [("Base", *shape_to_mesh(base), 1), ("Text", *shape_to_mesh(text), 2)]
         if back_text is not None:
@@ -610,7 +613,7 @@ class NamePlateDialog(QtGui.QDialog):
         browse = QtGui.QPushButton("選ぶ...")
         browse.clicked.connect(self._browse_font)
         self.export = QtGui.QCheckBox("3MFも書き出す"); self.export.setChecked(True)
-        self.outdir = QtGui.QLineEdit(os.path.expanduser("~/Documents"))
+        self.outdir = QtGui.QLineEdit(DEFAULT_OUTDIR)
         # 基本項目(常に表示)
         f.addRow("文字(1行1段)", self.lines)
         f.addRow("形", self.kind)
@@ -716,6 +719,7 @@ def create_nameplate():
         from jpplate.build import shape_to_mesh
         from jpplate.export3mf import write_3mf
         first = dlg.lines.toPlainText().strip().splitlines()[0] if dlg.lines.toPlainText().strip() else "name"
+        os.makedirs(dlg.outdir.text(), exist_ok=True)
         path = os.path.join(dlg.outdir.text(), "nameplate_%s.3mf" % first.replace("/", "_"))
         parts = [("Base", *shape_to_mesh(base), 1), ("Text", *shape_to_mesh(text), 2)]
         if rim is not None:
