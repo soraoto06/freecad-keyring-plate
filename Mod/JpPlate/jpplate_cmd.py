@@ -469,11 +469,12 @@ class PlateDialog(QtGui.QDialog):
         return "top" if self.back_pos.currentIndex() == 0 else "bottom"
 
     def font_for(self, key):
-        """項目 key のフォントパス(個別指定が空なら共通フォント)。"""
-        return self.item_fonts[key].text().strip() or self.font.text()
+        """項目 key のフォントパス(個別指定が空、または項目が無効(文字が空)なら共通フォント)。"""
+        ff = self.item_fonts[key]
+        return (ff.text().strip() if ff.isEnabled() else "") or self.font.text()
 
     def fonts(self):
-        d = {k: e.text().strip() for k, e in self.item_fonts.items()}
+        d = {k: (e.text().strip() if e.isEnabled() else "") for k, e in self.item_fonts.items()}
         d["default"] = self.font.text()
         return d
 
