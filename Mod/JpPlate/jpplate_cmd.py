@@ -454,6 +454,16 @@ class PlateDialog(QtGui.QDialog):
             w.valueChanged.connect(self.preview.update)
         self.type.currentIndexChanged.connect(self.preview.update)
         self.back_pos.currentIndexChanged.connect(self.preview.update)
+        # 文字が空の項目は、フォント欄をグレーアウトする
+        self._font_inputs = {"region": self.region, "class": self.cls, "kana": self.kana,
+                             "number": self.number, "back_small": self.b_top, "back_big": self.b_big}
+        for w in self._font_inputs.values():
+            w.textChanged.connect(self._update_font_enabled)
+        self._update_font_enabled()
+
+    def _update_font_enabled(self):
+        for key, w in self._font_inputs.items():
+            self.item_fonts[key].setEnabled(bool(w.text().strip()))
 
     def back_small_pos(self):
         return "top" if self.back_pos.currentIndex() == 0 else "bottom"
