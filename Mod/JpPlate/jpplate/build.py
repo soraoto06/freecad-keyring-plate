@@ -118,13 +118,13 @@ def pick_font(font, key):
 
 def build_plate(region, cls, kana, number, font, scale=0.25,
                 base_t=2.0, text_t=0.8, hole_d=4.0, hole_margin=4.0,
-                back=("", ""), back_t=0.8):
+                back=("", ""), back_t=0.8, back_small="top"):
     """返り値: (base, text, back_text)。単位mm、縮尺適用済み。back_text は無ければ None。
 
     font = 共通フォントのパス、または項目ごとの辞書
     ({"default": パス, "region": ..., "class": ..., "kana": ..., "number": ...,
-      "back_top": ..., "back_bottom": ...}。空・未指定の項目は default)。
-    back = (上段(小), 下段(大))。空文字は無視。
+      "back_small": ..., "back_big": ...}。空・未指定の項目は default)。
+    back = (小さい文字, 大きい文字)。空文字は無視。back_small は小さい文字を置く位置("top" か "bottom")。
     裏面の文字は地から文字の形をくり抜いた象嵌で、底面(z=0)と面一になる。"""
     base_t_u = base_t / scale  # 縮尺前の座標系での厚み
     base = L_rounded(base_t_u)
@@ -147,10 +147,11 @@ def build_plate(region, cls, kana, number, font, scale=0.25,
         if back_t >= base_t:
             raise ValueError("裏面の深さは地の厚みより小さくしてください")
         bparts = []
-        for key, txt in zip(("top", "bottom"), back):
+        boxes = L.back_boxes(back_small)
+        for key, txt in zip(("small", "big"), back):
             if not txt.strip():
                 continue
-            bparts.append(text_shape(txt.strip(), pick_font(font, "back_" + key), L.BACK_BOXES[key] + (L.ref_char(txt),),
+            bparts.append(text_shape(txt.strip(), pick_font(font, "back_" + key), boxes[key] + (L.ref_char(txt),),
                                      back_t / scale, 0.0, mirror_x=L.PLATE_W / 2))
         back_text = Part.makeCompound(bparts)
         base = base.cut(back_text)

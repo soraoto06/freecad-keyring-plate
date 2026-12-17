@@ -48,9 +48,43 @@ def _fit_dialog(dlg):
 
 L_DOT = "・"
 
+
+def fmt_len(mm):
+    """長さ(mm)を FreeCAD の単位系・小数桁の設定どおりの文字列にする(取れなければ mm 表記)。"""
+    try:
+        return App.Units.Quantity(float(mm), "mm").UserString
+    except Exception:
+        return "%.2f mm" % mm
+
+
+def draw_dim(p, a, b, off, label, vertical=False):
+    """a-b 間の寸法線。off(画面px)だけずらした位置に引き、文字を外側に置く。"""
+    a2, b2 = a + off, b + off
+    p.save()
+    p.setBrush(QtCore.Qt.NoBrush)
+    p.setPen(QtGui.QPen(QtGui.QColor("#555"), 1))
+    p.drawLine(a, a2 + off * 0.15)      # 補助線
+    p.drawLine(b, b2 + off * 0.15)
+    p.drawLine(a2, b2)
+    ux, uy = b2.x() - a2.x(), b2.y() - a2.y()
+    n = (ux * ux + uy * uy) ** 0.5 or 1.0
+    ux, uy = ux / n, uy / n
+    for tip, sgn in ((a2, 1), (b2, -1)):  # 矢印
+        bx, by = tip.x() + sgn * ux * 7, tip.y() + sgn * uy * 7
+        p.drawLine(tip, QtCore.QPointF(bx - sgn * uy * 3, by + sgn * ux * 3))
+        p.drawLine(tip, QtCore.QPointF(bx + sgn * uy * 3, by - sgn * ux * 3))
+    ol = (off.x() ** 2 + off.y() ** 2) ** 0.5 or 1.0
+    mid = (a2 + b2) / 2 + off * (9.0 / ol)
+    p.translate(mid)
+    if vertical:
+        p.rotate(-90)
+    p.setPen(QtGui.QColor("#333"))
+    p.drawText(QtCore.QRectF(-60, -8, 120, 16), QtCore.Qt.AlignCenter, label)
+    p.restore()
+
 # ナンバープレートで個別にフォントを選べる項目(キーは build.pick_font と共通)
 FONT_ITEMS = (("region", "地名"), ("class", "分類番号"), ("kana", "ひらがな"),
-              ("number", "数字"), ("back_top", "裏面 上段"), ("back_bottom", "裏面 下段"))
+              ("number", "数字"), ("back_small", "裏面 小さい文字"), ("back_big", "裏面 大きい文字"))
 
 
 class PlatePreview(QtGui.QWidget):
@@ -59,7 +93,7 @@ class PlatePreview(QtGui.QWidget):
     def __init__(self, dlg):
         super().__init__()
         self.dlg = dlg
-        self.setMinimumSize(460, 480)
+        self.setMinimumSize(520, 590)
         self._family_cache = {}
 
     def _family(self, path):
@@ -163,20 +197,30 @@ class PlatePreview(QtGui.QWidget):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         d = self.dlg
         bg, fg = L.PLATE_COLORS[TYPES[d.type.currentIndex()][1]]
-        w = self.width() - 20
+        w = self.width() - 20 - 64          # 右に高さの寸法を置く余白
         h = w * L.PLATE_H / L.PLATE_W
+        gap = 56                            # 幅の寸法を置く余白
         top = QtCore.QRectF(10, 24, w, h)
-        bot = QtCore.QRectF(10, 24 + h + 36, w, h)
+        bot = QtCore.QRectF(10, 24 + h + gap, w, h)
         p.setPen(QtGui.QColor("#555"))
         p.drawText(10, 16, "表面")
         p.drawText(10, int(bot.top()) - 8, "裏面(裏返して見た向き)")
+        sc = d.scale.value()
+        hd = d.hole_d.value()
+        info = ("穴 \u2300" + fmt_len(hd)) if hd > 0 else "穴なし"
+        p.drawText(QtCore.QRectF(10, 4, self.width() - 20, 16), QtCore.Qt.AlignRight,
+                   info + "  /  地の厚み " + fmt_len(d.base_t.value()))
+        for r in (top, bot):
+            draw_dim(p, r.bottomLeft(), r.bottomRight(), QtCore.QPointF(0, 12), fmt_len(L.PLATE_W * sc))
+            draw_dim(p, r.bottomRight(), r.topRight(), QtCore.QPointF(14, 0), fmt_len(L.PLATE_H * sc), True)
         front = [("region", d.region.text(), L.BOXES["region"]),
                  ("class", d.cls.text(), L.BOXES["class"]),
                  ("kana", d.kana.text(), L.BOXES["kana"]),
                  ("number", L.format_number(d.number.text()), L.BOXES["number"])]
         self._draw_plate(p, top, front, bg, fg, False)
-        back = [("back_top", d.b_top.text(), L.BACK_BOXES["top"]),
-                ("back_bottom", d.b_big.text(), L.BACK_BOXES["bottom"])]
+        boxes = L.back_boxes(d.back_small_pos())
+        back = [("back_small", d.b_top.text(), boxes["small"]),
+                ("back_big", d.b_big.text(), boxes["big"])]
         self._draw_plate(p, bot, back, bg, fg, True)
         p.end()
 
@@ -201,6 +245,9 @@ class PlateDialog(QtGui.QDialog):
         self.b_top = QtGui.QLineEdit()
         self.b_big = QtGui.QLineEdit()
         self.back_t = self._spin(0.8, 0.2, 5, 0.2, 1)
+        self.back_pos = QtGui.QComboBox()
+        self.back_pos.addItem("小さい文字が上")
+        self.back_pos.addItem("小さい文字が下")
         self.font = QtGui.QLineEdit(DEFAULT_FONT)
         self.export = QtGui.QCheckBox("3MFも書き出す")
         self.export.setChecked(True)
@@ -209,8 +256,9 @@ class PlateDialog(QtGui.QDialog):
                         ("ひらがな", self.kana), ("数字", self.number),
                         ("縮尺", self.scale), ("地の厚み(mm)", self.base_t),
                         ("文字の高さ(mm)", self.text_t), ("穴の直径(mm, 0で無し)", self.hole_d),
-                        ("裏面 上段(小)  例:ロードスター", self.b_top),
-                        ("裏面 下段(大)  例:ND5RC", self.b_big),
+                        ("裏面 小さい文字  例:ロードスター", self.b_top),
+                        ("裏面 大きい文字  例:ND5RC", self.b_big),
+                        ("裏面の配置", self.back_pos),
                         ("裏面の文字の深さ(mm)", self.back_t),
                         ("フォントファイル", self.font), ("", self.export),
                         ("出力フォルダ", self.outdir)):
@@ -239,9 +287,10 @@ class PlateDialog(QtGui.QDialog):
         for w in (self.region, self.cls, self.kana, self.number, self.b_top, self.b_big, self.font,
                   *self.item_fonts.values()):
             w.textChanged.connect(self.preview.update)
-        for w in (self.scale, self.hole_d):
+        for w in (self.scale, self.hole_d, self.base_t):
             w.valueChanged.connect(self.preview.update)
         self.type.currentIndexChanged.connect(self.preview.update)
+        self.back_pos.currentIndexChanged.connect(self.preview.update)
 
     def _browse_font(self):
         path, _ = QtGui.QFileDialog.getOpenFileName(
@@ -256,6 +305,9 @@ class PlateDialog(QtGui.QDialog):
             self, "フォントファイル", os.path.dirname(start), "フォント (*.ttf *.otf *.ttc)")
         if path:
             edit.setText(path)
+
+    def back_small_pos(self):
+        return "top" if self.back_pos.currentIndex() == 0 else "bottom"
 
     def font_for(self, key):
         """項目 key のフォントパス(個別指定が空なら共通フォント)。"""
@@ -285,7 +337,7 @@ def create_plate():
                                  scale=dlg.scale.value(), base_t=dlg.base_t.value(),
                                  text_t=dlg.text_t.value(), hole_d=dlg.hole_d.value(),
                                  back=(dlg.b_top.text(), dlg.b_big.text()),
-                                 back_t=dlg.back_t.value())
+                                 back_t=dlg.back_t.value(), back_small=dlg.back_small_pos())
     except Exception as e:
         QtGui.QMessageBox.critical(Gui.getMainWindow(), "エラー", str(e))
         return
@@ -380,9 +432,11 @@ class NamePreview(QtGui.QWidget):
             return
         bb = self.data["bbox"]
         pad = 14
-        k = min((self.width() - 2 * pad) / bb.XLength, (self.height() - 2 * pad) / bb.YLength)
-        ox = (self.width() - bb.XLength * k) / 2 - bb.XMin * k
-        oy = (self.height() + bb.YLength * k) / 2 + bb.YMin * k
+        mr, mb, mt = 56, 34, 22             # 寸法を置く余白(右・下・上)
+        aw, ah = self.width() - pad - mr, self.height() - mt - mb
+        k = min(aw / bb.XLength, ah / bb.YLength)
+        ox = pad + (aw - bb.XLength * k) / 2 - bb.XMin * k
+        oy = mt + (ah + bb.YLength * k) / 2 + bb.YMin * k
         tf = lambda x, y: QtCore.QPointF(ox + x * k, oy - y * k)
         p.setPen(QtGui.QPen(QtGui.QColor("#888"), 1))
         p.setBrush(QtGui.QColor(self.bg))
@@ -396,6 +450,13 @@ class NamePreview(QtGui.QWidget):
             p.setBrush(QtGui.QColor("#dddddd"))
             p.setPen(QtGui.QPen(QtGui.QColor("#888"), 1))
             p.drawEllipse(tf(x, y), r * k, r * k)
+            p.setPen(QtGui.QColor("#555"))
+            p.drawText(QtCore.QRectF(0, 4, self.width() - 8, 16), QtCore.Qt.AlignRight,
+                       "穴 \u2300" + fmt_len(2 * r))
+        x0, x1 = bb.XMin, bb.XMax
+        y0, y1 = bb.YMin, bb.YMax
+        draw_dim(p, tf(x0, y0), tf(x1, y0), QtCore.QPointF(0, 12), fmt_len(bb.XLength))
+        draw_dim(p, tf(x1, y0), tf(x1, y1), QtCore.QPointF(14, 0), fmt_len(bb.YLength), True)
         p.end()
 
 
