@@ -48,6 +48,10 @@ def _fit_dialog(dlg):
 
 L_DOT = "・"
 
+# ナンバープレートで個別にフォントを選べる項目(キーは build.pick_font と共通)
+FONT_ITEMS = (("region", "地名"), ("class", "分類番号"), ("kana", "ひらがな"),
+              ("number", "数字"), ("back_top", "裏面 上段"), ("back_bottom", "裏面 下段"))
+
 
 class PlatePreview(QtGui.QWidget):
     """入力内容を表面・裏面で簡易表示する。配置の計算は build.text_shape と同じ考え方。"""
@@ -122,20 +126,25 @@ class PlatePreview(QtGui.QWidget):
         p.setPen(QtGui.QPen(QtGui.QColor("#888"), 1))
         p.setBrush(QtGui.QColor(bg))
         p.drawRoundedRect(rect, L.CORNER_R * k, L.CORNER_R * k)
-        fam = self._family(self.dlg.font.text())
-        if fam is None:
-            p.setPen(QtGui.QColor("#c00"))
-            p.drawText(rect, QtCore.Qt.AlignCenter, "フォントファイルを読み込めません")
-            return
-        font = QtGui.QFont(fam)
-        font.setPixelSize(100)
         p.setPen(QtCore.Qt.NoPen)
         p.setBrush(QtGui.QColor(fg))
-        for text, box in items:
-            if text.strip():
-                path = self._fit(font, text.strip(), box, k, rect, H, box is L.BOXES["number"])
-                if path is not None:
-                    p.drawPath(path)
+        bad = False
+        for key, text, box in items:
+            if not text.strip():
+                continue
+            fam = self._family(self.dlg.font_for(key))
+            if fam is None:
+                bad = True
+                continue
+            font = QtGui.QFont(fam)
+            font.setPixelSize(100)
+            path = self._fit(font, text.strip(), box, k, rect, H, box is L.BOXES["number"])
+            if path is not None:
+                p.drawPath(path)
+        if bad:
+            p.setPen(QtGui.QColor("#c00"))
+            p.drawText(rect, QtCore.Qt.AlignCenter, "フォントファイルを読み込めません")
+            p.setPen(QtCore.Qt.NoPen)
         # キーリング穴(裏面は左右反転して見えるので右上)
         d = self.dlg.hole_d.value()
         if d > 0:
@@ -161,10 +170,13 @@ class PlatePreview(QtGui.QWidget):
         p.setPen(QtGui.QColor("#555"))
         p.drawText(10, 16, "表面")
         p.drawText(10, int(bot.top()) - 8, "裏面(裏返して見た向き)")
-        front = [(d.region.text(), L.BOXES["region"]), (d.cls.text(), L.BOXES["class"]),
-                 (d.kana.text(), L.BOXES["kana"]), (L.format_number(d.number.text()), L.BOXES["number"])]
+        front = [("region", d.region.text(), L.BOXES["region"]),
+                 ("class", d.cls.text(), L.BOXES["class"]),
+                 ("kana", d.kana.text(), L.BOXES["kana"]),
+                 ("number", L.format_number(d.number.text()), L.BOXES["number"])]
         self._draw_plate(p, top, front, bg, fg, False)
-        back = [(d.b_top.text(), L.BACK_BOXES["top"]), (d.b_big.text(), L.BACK_BOXES["bottom"])]
+        back = [("back_top", d.b_top.text(), L.BACK_BOXES["top"]),
+                ("back_bottom", d.b_big.text(), L.BACK_BOXES["bottom"])]
         self._draw_plate(p, bot, back, bg, fg, True)
         p.end()
 
@@ -206,13 +218,26 @@ class PlateDialog(QtGui.QDialog):
         browse = QtGui.QPushButton("フォントを選ぶ...")
         browse.clicked.connect(self._browse_font)
         f.addRow("", browse)
+        # 項目ごとのフォント(空欄なら上の共通フォントを使う)
+        self.item_fonts = {}
+        for key, label in FONT_ITEMS:
+            edit = QtGui.QLineEdit()
+            edit.setPlaceholderText("空欄 = 共通フォント")
+            btn = QtGui.QPushButton("選ぶ...")
+            btn.clicked.connect(lambda _=False, e=edit: self._browse_item_font(e))
+            row = QtGui.QHBoxLayout()
+            row.addWidget(edit)
+            row.addWidget(btn)
+            f.addRow("フォント: " + label, row)
+            self.item_fonts[key] = edit
         bb = QtGui.QDialogButtonBox(QtGui.QDialogButtonBox.Ok | QtGui.QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         self._left.addWidget(bb)
         self.preview = PlatePreview(self)
         root.addWidget(self.preview)
-        for w in (self.region, self.cls, self.kana, self.number, self.b_top, self.b_big, self.font):
+        for w in (self.region, self.cls, self.kana, self.number, self.b_top, self.b_big, self.font,
+                  *self.item_fonts.values()):
             w.textChanged.connect(self.preview.update)
         for w in (self.scale, self.hole_d):
             w.valueChanged.connect(self.preview.update)
@@ -224,6 +249,22 @@ class PlateDialog(QtGui.QDialog):
             "フォント (*.ttf *.otf *.ttc)")
         if path:
             self.font.setText(path)
+
+    def _browse_item_font(self, edit):
+        start = edit.text().strip() or self.font.text()
+        path, _ = QtGui.QFileDialog.getOpenFileName(
+            self, "フォントファイル", os.path.dirname(start), "フォント (*.ttf *.otf *.ttc)")
+        if path:
+            edit.setText(path)
+
+    def font_for(self, key):
+        """項目 key のフォントパス(個別指定が空なら共通フォント)。"""
+        return self.item_fonts[key].text().strip() or self.font.text()
+
+    def fonts(self):
+        d = {k: e.text().strip() for k, e in self.item_fonts.items()}
+        d["default"] = self.font.text()
+        return d
 
     @staticmethod
     def _spin(v, lo, hi, step, dec):
@@ -240,7 +281,7 @@ def create_plate():
     ptype = TYPES[dlg.type.currentIndex()][1]
     try:
         base, text, back_text = build_plate(dlg.region.text(), dlg.cls.text(), dlg.kana.text(),
-                                 dlg.number.text(), dlg.font.text(),
+                                 dlg.number.text(), dlg.fonts(),
                                  scale=dlg.scale.value(), base_t=dlg.base_t.value(),
                                  text_t=dlg.text_t.value(), hole_d=dlg.hole_d.value(),
                                  back=(dlg.b_top.text(), dlg.b_big.text()),
