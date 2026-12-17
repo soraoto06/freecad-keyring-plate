@@ -7,7 +7,57 @@ from PySide import QtGui, QtCore
 from jpplate import layout as L
 from jpplate.build import build_plate
 
-DEFAULT_FONT = "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc"
+# 日本語フォントの候補(見つかった最初のものを既定にする)
+_WIN_FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+_WIN_USER_FONTS = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Windows", "Fonts")
+FONT_CANDIDATES = (
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc",
+    os.path.join(_WIN_FONTS, "YuGothM.ttc"),         # 游ゴシック Medium
+    os.path.join(_WIN_FONTS, "BIZ-UDGothicR.ttc"),   # BIZ UDゴシック
+    os.path.join(_WIN_FONTS, "meiryo.ttc"),          # メイリオ
+    os.path.join(_WIN_FONTS, "msgothic.ttc"),        # MS ゴシック
+    "/System/Library/Fonts/ヒラギノ角ゴシック W5.ttc",
+)
+
+
+def _default_font():
+    for p in FONT_CANDIDATES:
+        if os.path.isfile(p):
+            return p
+    return FONT_CANDIDATES[0]
+
+
+DEFAULT_FONT = _default_font()
+
+
+def _font_dir(current):
+    """フォント選択ダイアログの開始フォルダ。今のパスのフォルダが無ければ OS のフォントフォルダ。"""
+    d = os.path.dirname(current or "")
+    if d and os.path.isdir(d):
+        return d
+    for d in (_WIN_FONTS, "/usr/share/fonts", "/System/Library/Fonts"):
+        if os.path.isdir(d):
+            return d
+    return os.path.expanduser("~")
+
+
+def _pick_font_file(parent, current):
+    """フォントファイルを選ぶ。Windows 標準のダイアログは Fonts フォルダを特殊な
+    一覧表示にしてファイルを選べないため、Qt 自前のダイアログを使う。"""
+    path, _ = QtGui.QFileDialog.getOpenFileName(
+        parent, "フォントファイル", _font_dir(current),
+        "フォント (*.ttf *.otf *.ttc *.TTF *.OTF *.TTC)",
+        options=QtGui.QFileDialog.DontUseNativeDialog)
+    return os.path.normpath(path) if path else ""
+
+
+def _check_fonts(paths):
+    """存在しないフォントがあれば分かりやすいエラーにする。"""
+    missing = sorted({p for p in paths if p and not os.path.isfile(p)})
+    if missing:
+        raise RuntimeError("フォントファイルが見つかりません:\n" + "\n".join(missing)
+                           + "\n\n「選ぶ...」から日本語フォント(例: C:\\Windows\\Fonts\\YuGothM.ttc)を指定してください。")
 TYPES = [("自家用(白地・緑字)", "private"), ("軽自家用(黄地・黒字)", "kei_private"),
          ("事業用(緑地・白字)", "business"), ("軽事業用(黒地・黄字)", "kei_business")]
 
@@ -335,16 +385,12 @@ class PlateDialog(QtGui.QDialog):
         self.back_pos.currentIndexChanged.connect(self.preview.update)
 
     def _browse_font(self):
-        path, _ = QtGui.QFileDialog.getOpenFileName(
-            self, "フォントファイル", os.path.dirname(self.font.text()),
-            "フォント (*.ttf *.otf *.ttc)")
+        path = _pick_font_file(self, self.font.text())
         if path:
             self.font.setText(path)
 
     def _browse_item_font(self, edit):
-        start = edit.text().strip() or self.font.text()
-        path, _ = QtGui.QFileDialog.getOpenFileName(
-            self, "フォントファイル", os.path.dirname(start), "フォント (*.ttf *.otf *.ttc)")
+        path = _pick_font_file(self, edit.text().strip() or self.font.text())
         if path:
             edit.setText(path)
 
@@ -374,6 +420,7 @@ def create_plate():
         return
     ptype = TYPES[dlg.type.currentIndex()][1]
     try:
+        _check_fonts(dlg.fonts().values())
         base, text, back_text = build_plate(dlg.region.text(), dlg.cls.text(), dlg.kana.text(),
                                  dlg.number.text(), dlg.fonts(),
                                  scale=dlg.scale.value(), base_t=dlg.base_t.value(),
@@ -595,12 +642,12 @@ class NamePlateDialog(QtGui.QDialog):
             self.details_btn.setChecked(True)
 
     def _browse_font(self):
-        path, _ = QtGui.QFileDialog.getOpenFileName(
-            self, "フォントファイル", os.path.dirname(self.font.text()), "フォント (*.ttf *.otf *.ttc)")
+        path = _pick_font_file(self, self.font.text())
         if path:
             self.font.setText(path)
 
     def make_plan(self):
+        _check_fonts([self.font.text()])
         return NP.plan_nameplate(
             self.lines.toPlainText().splitlines(), self.font.text(),
             kind=self.kind.currentData(), width=self.plate_w.value(), height=self.plate_h.value(),

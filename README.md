@@ -40,7 +40,7 @@
 ## 動作環境
 
 - FreeCAD 26.3.0(Arch Linux で確認)。それ以外のバージョンや OS では未確認です
-- 日本語を含むフォントファイル(TTF/OTF/TTC)が必要です。既定は `/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc` で、環境に合わせてダイアログで変更できます
+- 日本語を含むフォントファイル(TTF/OTF/TTC)が必要です。既定は Linux では `/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc`、Windows では `C:\Windows\Fonts\YuGothM.ttc`(游ゴシック)で、環境に合わせてダイアログで変更できます
 
 ## インストール
 
