@@ -7,6 +7,7 @@ from PySide import QtGui, QtCore
 from jpplate import layout as L
 from jpplate.build import build_plate
 from jpplate.fontweight import weight_variants
+from jpplate import presets
 
 # 日本語フォントの候補(見つかった最初のものを既定にする)
 _WIN_FONTS = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
@@ -116,6 +117,120 @@ class FontField(QtGui.QWidget):
         path = _pick_font_file(self, start)
         if path:
             self.edit.setText(path)
+
+
+def _preset_path():
+    """プリセットの保存先(FreeCAD のユーザーデータフォルダの下)。"""
+    try:
+        base = App.getUserAppDataDir()
+    except Exception:
+        base = os.path.expanduser("~")
+    return os.path.join(base, "JpPlate", "presets.json")
+
+
+class PresetBar(QtGui.QWidget):
+    """設定値のプリセットの選択・保存・削除。fields は {項目名: ウィジェット}(文字そのものは含めない)。
+    選ぶとすぐ反映する。フォントを先に反映するため、fields は共通フォント → 個別フォントの順に並べる。"""
+
+    def __init__(self, kind, fields):
+        super().__init__()
+        self.kind, self.fields = kind, fields
+        self.combo = QtGui.QComboBox()
+        self.combo.setMinimumWidth(120)
+        self.save_btn = QtGui.QPushButton("保存...")
+        self.del_btn = QtGui.QPushButton("削除")
+        lay = QtGui.QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.combo, 1)
+        lay.addWidget(self.save_btn)
+        lay.addWidget(self.del_btn)
+        self.combo.activated.connect(self._chosen)
+        self.save_btn.clicked.connect(self._save)
+        self.del_btn.clicked.connect(self._delete)
+        self.reload()
+
+    def reload(self, select=""):
+        names = sorted(presets.load(_preset_path(), self.kind))
+        self.combo.blockSignals(True)
+        self.combo.clear()
+        self.combo.addItem("(選ぶと設定を読み込みます)", "")
+        for n in names:
+            self.combo.addItem(n, n)
+        self.combo.setCurrentIndex(max(0, self.combo.findData(select)) if select else 0)
+        self.combo.blockSignals(False)
+        self.del_btn.setEnabled(bool(names))
+
+    @staticmethod
+    def _get(w):
+        if isinstance(w, FontField):
+            return w.text()
+        if isinstance(w, QtGui.QCheckBox):
+            return w.isChecked()
+        if isinstance(w, (QtGui.QSpinBox, QtGui.QDoubleSpinBox)):
+            return w.value()
+        if isinstance(w, QtGui.QComboBox):
+            d = w.itemData(w.currentIndex())
+            return d if d is not None else w.currentIndex()  # データ付きはデータ、無ければ番号
+        return w.text()
+
+    @staticmethod
+    def _set(w, v):
+        if isinstance(w, FontField):
+            w.setText(str(v))
+        elif isinstance(w, QtGui.QCheckBox):
+            w.setChecked(bool(v))
+        elif isinstance(w, (QtGui.QSpinBox, QtGui.QDoubleSpinBox)):
+            w.setValue(v)
+        elif isinstance(w, QtGui.QComboBox):
+            i = v if isinstance(v, int) and not isinstance(v, bool) else w.findData(v)
+            if 0 <= i < w.count():
+                w.setCurrentIndex(i)
+        else:
+            w.setText(str(v))
+
+    def collect(self):
+        return {k: self._get(w) for k, w in self.fields.items()}
+
+    def restore(self, values):
+        for k, w in self.fields.items():  # 項目が無い・値が合わないものは飛ばす
+            if k in values:
+                try:
+                    self._set(w, values[k])
+                except (TypeError, ValueError):
+                    pass
+
+    def _chosen(self, i):
+        name = self.combo.itemData(i)
+        if name:
+            self.restore(presets.load(_preset_path(), self.kind).get(name, {}))
+
+    def _save(self):
+        name, ok = QtGui.QInputDialog.getText(self, "プリセットの保存", "プリセット名:",
+                                              QtGui.QLineEdit.Normal, self.combo.itemData(self.combo.currentIndex()) or "")
+        name = name.strip()
+        if not ok or not name:
+            return
+        if name in presets.load(_preset_path(), self.kind):
+            ans = QtGui.QMessageBox.question(self, "上書き", "「%s」を上書きしますか?" % name,
+                                             QtGui.QMessageBox.Yes | QtGui.QMessageBox.No)
+            if ans != QtGui.QMessageBox.Yes:
+                return
+        try:
+            presets.save(_preset_path(), self.kind, name, self.collect())
+        except OSError as e:
+            QtGui.QMessageBox.critical(self, "エラー", "プリセットを保存できません:\n%s" % e)
+            return
+        self.reload(name)
+
+    def _delete(self):
+        name = self.combo.itemData(self.combo.currentIndex())
+        if not name:
+            return
+        ans = QtGui.QMessageBox.question(self, "削除", "プリセット「%s」を削除しますか?" % name,
+                                         QtGui.QMessageBox.Yes | QtGui.QMessageBox.No)
+        if ans == QtGui.QMessageBox.Yes:
+            presets.delete(_preset_path(), self.kind, name)
+            self.reload()
 
 
 def _check_fonts(paths):
@@ -460,6 +575,13 @@ class PlateDialog(QtGui.QDialog):
         for w in self._font_inputs.values():
             w.textChanged.connect(self._update_font_enabled)
         self._update_font_enabled()
+        fields = {"type": self.type, "scale": self.scale, "base_t": self.base_t, "text_t": self.text_t,
+                  "hole_d": self.hole_d, "back_t": self.back_t, "back_pos": self.back_pos,
+                  "font": self.font}
+        fields.update({"font_" + k: ff for k, ff in self.item_fonts.items()})
+        fields.update({"export": self.export, "outdir": self.outdir})
+        self.presets = PresetBar("plate", fields)
+        f.insertRow(0, "プリセット", self.presets)
 
     def _update_font_enabled(self):
         for key, w in self._font_inputs.items():
@@ -702,6 +824,13 @@ class NamePlateDialog(QtGui.QDialog):
         for w in (self.auto, self.ear):
             w.toggled.connect(self.timer.start)
         self.kind.currentIndexChanged.connect(self._kind_changed)
+        self.presets = PresetBar("nameplate", {
+            "font": self.font, "kind": self.kind, "auto": self.auto, "plate_w": self.plate_w,
+            "plate_h": self.plate_h, "text_h": self.text_h, "margin": self.margin, "corner": self.corner,
+            "sides": self.sides, "chamfer": self.chamfer, "base_t": self.base_t, "text_t": self.text_t,
+            "rim_w": self.rim_w, "hole_d": self.hole_d, "hole_side": self.hole_side, "ear": self.ear,
+            "c_base": self.c_base, "c_text": self.c_text, "export": self.export, "outdir": self.outdir})
+        f.insertRow(0, "プリセット", self.presets)
         self.timer.start()
 
     def _kind_changed(self):
